@@ -1,0 +1,1 @@
+-- Add local development fixtures here. Lookup data is installed by the migrations.

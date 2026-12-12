@@ -1,0 +1,37 @@
+{
+  "name": "job-bid-platform",
+  "private": true,
+  "workspaces": [
+    "packages/shared",
+    "backend",
+    "frontend"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "npm run build -w @job-bid/shared && concurrently -k -n shared,api,web 'npm run dev -w @job-bid/shared' 'npm run dev -w backend' 'npm run dev -w frontend'",
+    "dev:frontend": "npm run build -w @job-bid/shared && npm run dev -w frontend",
+    "dev:backend": "npm run build -w @job-bid/shared && npm run dev -w backend",
+    "build": "npm run build --workspaces",
+    "typecheck": "npm run build -w @job-bid/shared && npm run typecheck --workspaces --if-present",
+    "lint": "eslint backend/src backend/tests frontend/src frontend/tests packages/shared/src",
+    "format": "prettier --write backend frontend packages docs README.md",
+    "test": "npm run build -w @job-bid/shared && vitest run",
+    "test:e2e": "playwright test",
+    "db:types": "supabase gen types typescript --schema public > packages/shared/src/database.generated.ts.tmp && mv packages/shared/src/database.generated.ts.tmp packages/shared/src/database.generated.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@next/eslint-plugin-next": "^16.0.0",
+    "@playwright/test": "^1.57.0",
+    "concurrently": "^9.2.0",
+    "eslint": "^9.39.0",
+    "eslint-plugin-react-hooks": "^7.0.0",
+    "globals": "^16.5.0",
+    "prettier": "^3.7.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.48.0",
+    "vitest": "^4.0.0"
+  }
+}

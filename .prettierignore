@@ -1,0 +1,6 @@
+**/node_modules/
+**/dist/
+**/.next/
+**/database.generated.ts
+package-lock.json
+frontend/next-env.d.ts
