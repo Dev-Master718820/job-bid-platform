@@ -43,6 +43,8 @@ npx --yes supabase@3.6.0 migration up
 
 For Docker or Podman use the standard Supabase start command. Use the API URL and application keys shown by local status for the two environment files. Review [the database design](docs/database-design.md) and apply the forward migrations through your normal release process before connecting a hosted environment to the app.
 
+For an empty hosted schema or an Auth-only registration, follow the [production database runbook](docs/production-database.md).
+
 ### First administrator
 
 Keep public registration disabled in the Auth provider on a new hosted project during setup. The database also rejects ordinary registrations until a reserved account is created.

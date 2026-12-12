@@ -16,10 +16,7 @@ import { registerAdmin } from "./routes/admin.js";
 import { registerWorkspace } from "./routes/workspace.js";
 import { errorHandler, forbidden, notFound } from "./utils/http.js";
 
-export function createApp(
-  env: Env,
-  supabase: SupabaseAccess = createSupabaseAccess(env),
-) {
+export function createApp(env: Env, supabase?: SupabaseAccess) {
   const app = express();
   const logger = pino({ level: env.logLevel });
   app.disable("x-powered-by");
@@ -78,7 +75,11 @@ export function createApp(
   const register = endpointBinder(router, definitions);
   registerWorkspace(register);
   registerAdmin(register);
-  app.use("/api/v1", authenticate(supabase), router);
+  app.use(
+    "/api/v1",
+    authenticate(supabase ?? createSupabaseAccess(env, logger)),
+    router,
+  );
 
   if (env.nodeEnv !== "production") {
     const spec = openApi(definitions);

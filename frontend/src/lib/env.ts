@@ -6,7 +6,10 @@ const publicEnv = z.object({
     .string()
     .min(1)
     .refine((key) => !key.startsWith("sb_secret_")),
-  apiUrl: z.url({ protocol: /^https?$/ }),
+  apiUrl: z.url({ protocol: /^https?$/ }).transform((value) => {
+    const url = new URL(value);
+    return url.pathname === "/" ? `${url.origin}/api/v1` : value;
+  }),
 });
 
 export function clientEnv() {

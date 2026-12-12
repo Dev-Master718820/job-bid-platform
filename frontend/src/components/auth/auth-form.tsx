@@ -3,6 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { signInSchema, signUpSchema } from "@job-bid/shared";
 import type { ApiSuccess, CurrentAccount } from "@job-bid/shared";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { ArrowRight, Eye, EyeOff, LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -68,8 +69,9 @@ export function AuthForm({
 
   async function submit(input: Credentials) {
     setFailure("");
-    const { auth } = browserAuth();
+    let checkingAccount = false;
     try {
+      const { auth } = browserAuth();
       const email = input.email.trim();
       const { data, error } = signup
         ? await auth.signUp({
@@ -83,9 +85,11 @@ export function AuthForm({
         : await auth.signInWithPassword({ email, password: input.password });
       if (error) {
         setFailure(
-          error.status === 500 && signup
-            ? "Registration is unavailable. Contact your administrator."
-            : error.message,
+          isAuthRetryableFetchError(error)
+            ? "Supabase Auth could not be reached. Please try again."
+            : error.status === 500 && signup
+              ? "Registration is unavailable. Contact your administrator."
+              : error.message,
         );
         return;
       }
@@ -93,6 +97,7 @@ export function AuthForm({
         setVerification(true);
         return;
       }
+      checkingAccount = true;
       try {
         await apiRequest<ApiSuccess<CurrentAccount>>(
           "/auth/me",
@@ -113,7 +118,9 @@ export function AuthForm({
       setFailure(
         error instanceof ApiError
           ? error.message
-          : "Could not reach the service. Please try again.",
+          : checkingAccount
+            ? "Supabase accepted your sign-in. Job Bid could not reach its backend to check your account."
+            : "Job Bid could not start the Supabase Auth request. Please try again.",
       );
     }
   }

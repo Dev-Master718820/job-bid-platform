@@ -5,7 +5,10 @@ import { readEnv } from "./config/env.js";
 const env = readEnv(process.env);
 const { app, logger } = createApp(env);
 const server = app.listen(env.port, () =>
-  logger.info({ port: env.port }, "Job Bid API listening"),
+  logger.info(
+    { port: env.port, supabaseOrigin: new URL(env.url).origin },
+    "Job Bid API listening",
+  ),
 );
 server.on("error", (error: NodeJS.ErrnoException) => {
   logger.error({ code: error.code }, "API server could not start");
