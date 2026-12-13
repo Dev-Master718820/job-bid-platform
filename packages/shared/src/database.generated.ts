@@ -32,8 +32,8 @@ export type Database = {
           datetime: string;
           id: string;
           job_description: string | null;
-          job_id: string;
-          job_url: string;
+          job_id: string | null;
+          job_url: string | null;
           profile_id: string;
           resume_id: string;
           role: string;
@@ -48,8 +48,8 @@ export type Database = {
           datetime?: string;
           id?: string;
           job_description?: string | null;
-          job_id: string;
-          job_url: string;
+          job_id?: string | null;
+          job_url?: string | null;
           profile_id: string;
           resume_id: string;
           role: string;
@@ -63,8 +63,8 @@ export type Database = {
           datetime?: string;
           id?: string;
           job_description?: string | null;
-          job_id?: string;
-          job_url?: string;
+          job_id?: string | null;
+          job_url?: string | null;
           profile_id?: string;
           resume_id?: string;
           role?: string;
@@ -354,8 +354,8 @@ export type Database = {
           datetime: string;
           id: string;
           job_description: string | null;
-          job_id: string;
-          job_url: string;
+          job_id: string | null;
+          job_url: string | null;
           profile_id: string;
           resume_id: string;
           role: string;
@@ -385,8 +385,40 @@ export type Database = {
           datetime: string;
           id: string;
           job_description: string | null;
-          job_id: string;
-          job_url: string;
+          job_id: string | null;
+          job_url: string | null;
+          profile_id: string;
+          resume_id: string;
+          role: string;
+          status_id: number;
+          updated_at: string;
+          user_id: string;
+        };
+        SetofOptions: {
+          from: "*";
+          to: "bids";
+          isOneToOne: true;
+          isSetofReturn: false;
+        };
+      };
+      create_manual_bid: {
+        Args: {
+          bid_status_id?: number;
+          company: string;
+          job_description?: string;
+          job_url?: string;
+          profile_id: string;
+          resume_content: Json;
+          role: string;
+        };
+        Returns: {
+          company: string;
+          created_at: string;
+          datetime: string;
+          id: string;
+          job_description: string | null;
+          job_id: string | null;
+          job_url: string | null;
           profile_id: string;
           resume_id: string;
           role: string;

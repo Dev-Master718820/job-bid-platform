@@ -119,7 +119,7 @@ describe.skipIf(!path)("Express with local Supabase Auth and RLS", () => {
       .expect(404);
   });
 
-  it("performs manager bid CRUD, preserves snapshots, and protects read-only bidders", async () => {
+  it("creates and edits manual bids while preserving timestamps and read-only bidder access", async () => {
     const auth = { type: "bearer" as const };
     const statuses = await api
       .get("/api/v1/bid-statuses")
@@ -133,16 +133,25 @@ describe.skipIf(!path)("Express with local Supabase Auth and RLS", () => {
       .auth(tokens.manager, auth)
       .send({
         profile_id: data.profileId,
-        job_id: data.jobId,
+        company: "Manual Company",
+        role: "Engineer",
+        job_url: "   ",
         resume_content: { summary: "REST bid" },
       })
       .expect(201);
     const bid = created.body.data;
     expect(bid).toMatchObject({
-      company: "Fixture Company",
+      company: "Manual Company",
+      job_id: null,
+      job_url: null,
+      user_id: data.manager.id,
       owner_name: "Manager",
       profile_name: "Fixture Profile",
     });
+    expect(bid.datetime).toMatch(/Z$/);
+    expect(Math.abs(Date.now() - Date.parse(bid.datetime))).toBeLessThan(
+      30_000,
+    );
     await api
       .get(`/api/v1/bids/${bid.id}`)
       .auth(tokens.bidder, auth)
@@ -156,17 +165,54 @@ describe.skipIf(!path)("Express with local Supabase Auth and RLS", () => {
       .auth(tokens.bidder, auth)
       .send({ status_id: applied })
       .expect(403);
-    await api
+    const statusEdit = await api
       .patch(`/api/v1/bids/${bid.id}/status`)
       .auth(tokens.manager, auth)
       .send({ status_id: applied })
       .expect(200);
+    expect(statusEdit.body.data.datetime).toBe(bid.datetime);
     const result = await api
       .patch(`/api/v1/bids/${bid.id}`)
       .auth(tokens.manager, auth)
-      .send({ datetime: "2026-12-12T15:00:00Z" })
+      .send({
+        company: "Renamed Company",
+        job_url: "https://example.com/manual",
+      })
       .expect(200);
-    expect(result.body.data.company).toBe("Fixture Company");
+    expect(result.body.data).toMatchObject({
+      company: "Renamed Company",
+      datetime: bid.datetime,
+    });
+    const cleared = await api
+      .patch(`/api/v1/bids/${bid.id}`)
+      .auth(tokens.manager, auth)
+      .send({ job_url: "" })
+      .expect(200);
+    expect(cleared.body.data).toMatchObject({
+      job_url: null,
+      datetime: bid.datetime,
+      resume_id: bid.resume_id,
+    });
+    await api
+      .patch(`/api/v1/bids/${bid.id}`)
+      .auth(tokens.manager, auth)
+      .send({ datetime: "2026-12-12T15:00:00Z" })
+      .expect(422);
+    await api
+      .post("/api/v1/bids")
+      .auth(tokens.manager, auth)
+      .send({
+        profile_id: data.privateProfileId,
+        company: "Denied",
+        role: "Engineer",
+        resume_content: {},
+      })
+      .expect(404);
+    const linked = await api
+      .get(`/api/v1/bids/${data.bidId}`)
+      .auth(tokens.manager, auth)
+      .expect(200);
+    expect(linked.body.data.job_id).toBe(data.jobId);
     const direct = createClient<Database>(data.url, data.publishableKey, {
       global: { headers: { Authorization: `Bearer ${tokens.bidder}` } },
       auth: { persistSession: false, autoRefreshToken: false },
@@ -186,6 +232,40 @@ describe.skipIf(!path)("Express with local Supabase Auth and RLS", () => {
       .get(`/api/v1/resumes/${bid.resume_id}`)
       .auth(tokens.manager, auth)
       .expect(404);
+  });
+
+  it("creates an admin-owned manual bid even when the admin is not assigned the profile", async () => {
+    const auth = { type: "bearer" as const };
+    const body = {
+      profile_id: data.privateProfileId,
+      company: "Admin Manual Co",
+      role: "Engineer",
+      resume_content: {},
+    };
+    const created = await api
+      .post("/api/v1/bids")
+      .auth(tokens.admin, auth)
+      .send(body)
+      .expect(201);
+    expect(created.body.data).toMatchObject({
+      user_id: data.admin.id,
+      job_id: null,
+      job_url: null,
+    });
+    await api
+      .post("/api/v1/bids")
+      .auth(tokens.admin, auth)
+      .send({ ...body, user_id: data.manager.id })
+      .expect(422);
+    await api
+      .post("/api/v1/bids")
+      .auth(tokens.bidder, auth)
+      .send(body)
+      .expect(403);
+    await api
+      .delete(`/api/v1/bids/${created.body.data.id}`)
+      .auth(tokens.admin, auth)
+      .expect(204);
   });
 
   it("handles admin lookup, identity creation and email changes, and protected deletion", async () => {

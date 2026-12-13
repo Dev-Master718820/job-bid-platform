@@ -1,5 +1,5 @@
 import type {
-  Bid,
+  BidResponse,
   Row,
   bidListSchema,
   profileListSchema,
@@ -69,10 +69,17 @@ type BidWithNames = Row<"bids"> & {
 };
 const bidColumns = "*, profiles(name), bid_statuses(type)";
 
+function utcTimestamp(value: string): string {
+  const utc = new Date(value).toISOString();
+  // Keep the database's sub-millisecond precision when present.
+  const fraction = /\.(\d{4,})(?:Z|[+-])/.exec(value)?.[1];
+  return fraction ? utc.replace(/\.\d{3}Z$/, `.${fraction}Z`) : utc;
+}
+
 async function enrichBids(
   db: DatabaseClient,
   bids: BidWithNames[],
-): Promise<Bid[]> {
+): Promise<BidResponse[]> {
   if (!bids.length) return [];
   const names = value(
     await db.rpc("bid_owner_names", { bid_ids: bids.map(({ id }) => id) }),
@@ -82,6 +89,9 @@ async function enrichBids(
   );
   return bids.map(({ profiles, bid_statuses, ...bid }) => ({
     ...bid,
+    datetime: utcTimestamp(bid.datetime),
+    created_at: utcTimestamp(bid.created_at),
+    updated_at: utcTimestamp(bid.updated_at),
     profile_name: profiles?.name ?? null,
     status_type: bid_statuses?.type ?? null,
     owner_name: owners.get(bid.id) ?? null,
@@ -100,7 +110,7 @@ export async function listBids(
   if (query.profileId) request = request.eq("profile_id", query.profileId);
   if (query.statusId) request = request.eq("status_id", query.statusId);
   if (query.from) request = request.gte("datetime", query.from);
-  if (query.to) request = request.lte("datetime", query.to);
+  if (query.to) request = request.lt("datetime", query.to);
   const result = page(
     await request
       .order(query.sortBy, { ascending: query.sortOrder === "asc" })

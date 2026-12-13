@@ -1,4 +1,10 @@
-import type { Bid, Profile, Row } from "@job-bid/shared";
+import type {
+  BidResponse,
+  CreateBidInput,
+  Profile,
+  Row,
+  UpdateBidInput,
+} from "@job-bid/shared";
 import { api } from "./client";
 
 export const profileService = {
@@ -18,14 +24,13 @@ export const bidService = {
       signal,
     }),
   changeStatus: (id: string, status_id: number) =>
-    api.data<Bid>(`/bids/${id}/status`, {
+    api.data<BidResponse>(`/bids/${id}/status`, {
       method: "PATCH",
       body: { status_id },
     }),
   remove: (id: string) => api.data<void>(`/bids/${id}`, { method: "DELETE" }),
-  save: (input: unknown, id?: string) =>
-    api.data<Bid>(id ? `/bids/${id}` : "/bids", {
-      method: id ? "PATCH" : "POST",
-      body: input,
-    }),
+  create: (input: CreateBidInput) =>
+    api.data<BidResponse>("/bids", { method: "POST", body: input }),
+  update: (id: string, input: UpdateBidInput) =>
+    api.data<BidResponse>(`/bids/${id}`, { method: "PATCH", body: input }),
 };

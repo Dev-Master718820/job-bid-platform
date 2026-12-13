@@ -1,7 +1,7 @@
 "use client";
 
 import { safeJobUrl } from "@job-bid/shared";
-import type { ApiPage, Bid, Profile } from "@job-bid/shared";
+import type { ApiPage, BidResponse, Profile } from "@job-bid/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { ExternalLink, Plus } from "lucide-react";
@@ -9,7 +9,6 @@ import { useState } from "react";
 import { toast } from "sonner";
 import {
   ConfirmDelete,
-  formatDate,
   readable,
   RowActions,
 } from "@/components/common/actions";
@@ -23,28 +22,31 @@ import { PageHeader, useAccount } from "@/components/layout/shell";
 import { Button, Input } from "@/components/ui/primitives";
 import { bidService } from "@/lib/api/services";
 import { BidForm } from "./bid-form";
-import type { StatusChoice } from "./bid-form";
-
-const endOfDay = (date: string) =>
-  new Date(`${date}T23:59:59.999`).toISOString();
-const startOfDay = (date: string) => new Date(`${date}T00:00:00`).toISOString();
+import type { BidFormSubmission, StatusChoice } from "./bid-form";
+import { TimezoneSelector } from "./timezone-selector";
+import { useTimezonePreference } from "@/hooks/use-timezone-preference";
+import { bidDateBounds, formatBidDatetime } from "@/lib/bid-timezone";
 
 export function BidWorkspace({ embedded = false }: { embedded?: boolean }) {
-  const { role } = useAccount();
+  const { role, id } = useAccount();
+  const { timezone, setTimezone } = useTimezonePreference(id);
   const canWrite = role !== "bidder";
   const queryClient = useQueryClient();
   const [profile, setProfile] = useState("");
   const [status, setStatus] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [editor, setEditor] = useState<{ bid?: Bid } | null>(null);
-  const [deleting, setDeleting] = useState<Bid | null>(null);
-  const table = useDataTable<Bid>("/bids", [{ id: "datetime", desc: true }], {
-    profileId: profile || undefined,
-    statusId: status || undefined,
-    from: from ? startOfDay(from) : undefined,
-    to: to ? endOfDay(to) : undefined,
-  });
+  const [editor, setEditor] = useState<{ bid?: BidResponse } | null>(null);
+  const [deleting, setDeleting] = useState<BidResponse | null>(null);
+  const table = useDataTable<BidResponse>(
+    "/bids",
+    [{ id: "datetime", desc: true }],
+    {
+      profileId: profile || undefined,
+      statusId: status || undefined,
+      ...bidDateBounds(from, to, timezone),
+    },
+  );
   const statuses = useQuery({
     queryKey: ["status-options"],
     queryFn: ({ signal }) => bidService.statuses(signal),
@@ -52,7 +54,10 @@ export function BidWorkspace({ embedded = false }: { embedded?: boolean }) {
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ["list", "/bids"] });
   const save = useMutation({
-    mutationFn: (body: unknown) => bidService.save(body, editor?.bid?.id),
+    mutationFn: (submission: BidFormSubmission) =>
+      submission.action === "create"
+        ? bidService.create(submission.input)
+        : bidService.update(submission.id, submission.input),
     onSuccess: () => {
       toast.success(editor?.bid ? "Bid updated" : "Bid created");
       void refresh();
@@ -69,11 +74,11 @@ export function BidWorkspace({ embedded = false }: { embedded?: boolean }) {
     },
   });
 
-  const columns: ColumnDef<Bid>[] = [
+  const columns: ColumnDef<BidResponse>[] = [
     {
       accessorKey: "datetime",
       header: "Bid date",
-      cell: ({ row }) => formatDate(row.original.datetime),
+      cell: ({ row }) => formatBidDatetime(row.original.datetime, timezone),
     },
     {
       id: "profile_name",
@@ -230,6 +235,11 @@ export function BidWorkspace({ embedded = false }: { embedded?: boolean }) {
                 }}
               />
             </label>
+            <TimezoneSelector
+              key={id}
+              timezone={timezone}
+              onChange={setTimezone}
+            />
           </div>
         }
       />
@@ -237,10 +247,14 @@ export function BidWorkspace({ embedded = false }: { embedded?: boolean }) {
         <BidForm
           bid={editor.bid}
           statuses={statuses.data ?? []}
-          admin={role === "admin"}
           pending={save.isPending}
           failure={save.error?.message}
-          onSave={(input) => save.mutate(input)}
+          onSave={(input) =>
+            save.mutateAsync(input).then(
+              () => undefined,
+              () => undefined,
+            )
+          }
           onClose={() => setEditor(null)}
         />
       )}
@@ -262,14 +276,14 @@ function StatusCombobox({
   bid,
   statuses,
 }: {
-  bid: Bid;
+  bid: BidResponse;
   statuses: StatusChoice[];
 }) {
   const client = useQueryClient();
   const update = useMutation({
     mutationFn: (next: number) => bidService.changeStatus(bid.id, next),
     onSuccess: (updated) => {
-      client.setQueriesData<ApiPage<Bid>>(
+      client.setQueriesData<ApiPage<BidResponse>>(
         { queryKey: ["list", "/bids"] },
         (page) =>
           page && {

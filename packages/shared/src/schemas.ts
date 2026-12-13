@@ -90,27 +90,6 @@ export const resumePatchSchema = z.strictObject({
   content: resumeContentSchema,
 });
 
-export const bidCreateSchema = z.strictObject({
-  profile_id: uuid,
-  job_id: uuid,
-  datetime: timestamp.optional(),
-  status_id: positiveId.optional(),
-  resume_content: resumeContentSchema,
-  user_id: uuid.optional(),
-});
-export const bidPatchSchema = z
-  .strictObject({
-    profile_id: uuid.optional(),
-    user_id: uuid.optional(),
-    datetime: timestamp.optional(),
-    status_id: positiveId.optional(),
-  })
-  .refine(
-    (value) => Object.keys(value).length > 0,
-    "Provide at least one field",
-  );
-export const statusPatchSchema = z.strictObject({ status_id: positiveId });
-
 const safeJobUrl = z
   .url({ protocol: /^https?$/ })
   .max(2048)
@@ -120,6 +99,43 @@ const safeJobUrl = z
     return !url.username && !url.password;
   }, "Job URL cannot contain credentials");
 export { safeJobUrl };
+const bidJobFields = {
+  company: requiredText,
+  role: requiredText,
+  job_description: z.string().max(200_000).nullable().optional(),
+  job_url: z
+    .string()
+    .trim()
+    .refine(
+      (value) => value === "" || safeJobUrl.safeParse(value).success,
+      "Enter a valid HTTP or HTTPS URL",
+    )
+    .transform((value) => value || null)
+    .nullable()
+    .optional(),
+};
+
+export const bidCreateSchema = z.strictObject({
+  profile_id: uuid,
+  ...bidJobFields,
+  status_id: positiveId.optional(),
+  resume_content: resumeContentSchema,
+});
+export const bidPatchSchema = z
+  .strictObject({
+    ...bidJobFields,
+    company: bidJobFields.company.optional(),
+    role: bidJobFields.role.optional(),
+    profile_id: uuid.optional(),
+    status_id: positiveId.optional(),
+    unlink_job: z.literal(true).optional(),
+  })
+  .refine(
+    (value) => Object.keys(value).length > 0,
+    "Provide at least one field",
+  );
+export const statusPatchSchema = z.strictObject({ status_id: positiveId });
+
 export const jobSchema = z.strictObject({
   company: requiredText,
   role: requiredText,

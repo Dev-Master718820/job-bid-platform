@@ -160,3 +160,105 @@ test("displays the admin resources and offers a recoverable table error", async 
     page.getByRole("cell", { name: "Fixture Profile", exact: true }),
   ).toBeVisible();
 });
+
+test("creates and edits manual bids, and applies a user-specific display timezone", async ({
+  page,
+}) => {
+  const hydrationErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error" && /hydrat/i.test(message.text()))
+      hydrationErrors.push(message.text());
+  });
+  await signIn(page, fixtures!.manager);
+  await page.getByRole("link", { name: "Job Tracker" }).click();
+
+  const timezone = page.getByRole("combobox", { name: "Timezone" });
+  await expect(timezone).toHaveValue("UTC");
+  await page.getByRole("button", { name: "Create Bid" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByRole("combobox", { name: "Job", exact: true }),
+  ).toHaveCount(0);
+  await expect(dialog.getByLabel("Bid owner")).toHaveCount(0);
+  await expect(dialog.getByLabel("Bid date")).toHaveCount(0);
+  await dialog
+    .getByRole("combobox", { name: "Profile" })
+    .selectOption({ label: "Fixture Profile" });
+  const company = `Manual ${randomUUID().slice(0, 8)}`;
+  await dialog.getByLabel("Company").fill(company);
+  await dialog.getByLabel("Role").fill("Engineer");
+  await dialog.getByLabel("Job description").fill("A pasted description.");
+  await dialog.getByLabel("Resume JSON").fill("[]");
+  await dialog.getByRole("button", { name: "Save bid" }).click();
+  await expect(dialog.getByRole("alert")).toContainText(
+    "must be a JSON object",
+  );
+  await dialog.getByLabel("Resume JSON").fill("{}");
+  await dialog.getByRole("button", { name: "Save bid" }).click();
+  await expect(dialog).toBeHidden();
+  const row = page
+    .getByRole("row")
+    .filter({ has: page.getByRole("cell", { name: company, exact: true }) });
+  await expect(row.getByRole("cell", { name: "—", exact: true })).toBeVisible();
+  const original = await row.getByRole("cell").first().textContent();
+  await row.getByRole("button", { name: `Edit ${company} bid` }).click();
+  await expect(dialog.getByLabel("Bid date")).toHaveCount(0);
+  await dialog.getByLabel("Job URL").fill("https://example.com/manual");
+  await dialog.getByRole("button", { name: "Save bid" }).click();
+  await expect(row.getByRole("link", { name: "Open job" })).toHaveAttribute(
+    "href",
+    "https://example.com/manual",
+  );
+  await expect(row.getByRole("cell").first()).toHaveText(original!);
+  await row.getByRole("button", { name: `Edit ${company} bid` }).click();
+  await dialog.getByLabel("Job URL").clear();
+  await dialog.getByRole("button", { name: "Save bid" }).click();
+  await expect(row.getByRole("cell", { name: "—", exact: true })).toBeVisible();
+
+  let reads = 0;
+  page.on("request", (request) => {
+    if (request.method() === "GET" && request.url().includes("/api/v1/bids?"))
+      reads++;
+  });
+  await timezone.fill("Asia/Tokyo");
+  await timezone.press("Tab");
+  await expect(timezone).toHaveValue("Asia/Tokyo");
+  await expect(row.getByRole("cell").first()).not.toHaveText(original!);
+  expect(reads).toBe(0);
+
+  await page.reload();
+  await expect(timezone).toHaveValue("Asia/Tokyo");
+  await row.getByRole("button", { name: `Delete ${company} bid` }).click();
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(row).toHaveCount(0);
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await signIn(page, fixtures!.bidder);
+  await page.getByRole("link", { name: "Job Tracker" }).click();
+  await expect(timezone).toHaveValue("UTC");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const from = page.getByLabel("From", { exact: true });
+  const utcRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return (
+      url.pathname === "/api/v1/bids" &&
+      url.searchParams.get("from") === "2026-12-13T00:00:00.000Z"
+    );
+  });
+  await from.fill("2026-12-13");
+  await utcRequest;
+  const indiaRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return (
+      url.pathname === "/api/v1/bids" &&
+      url.searchParams.get("from") === "2026-12-12T18:30:00.000Z"
+    );
+  });
+  await timezone.fill("Asia/Kolkata");
+  await timezone.press("Tab");
+  await indiaRequest;
+  await expect(timezone).toHaveValue("Asia/Kolkata");
+  await expect(from).toHaveValue("2026-12-13");
+  await expect(page.getByRole("button", { name: "Create Bid" })).toHaveCount(0);
+  expect(hydrationErrors).toEqual([]);
+});

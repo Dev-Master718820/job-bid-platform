@@ -1,23 +1,40 @@
-# Initialize the production database
+# Initialize or update the production database
 
 The source of truth is the ordered SQL in [supabase/migrations](../supabase/migrations). Deploy the migrations through the CLI so production records an accurate migration history. The existing migration chain creates the schema and provisions application rows for pre-existing Auth accounts with an email. The recovery migration adds two private, database-operator-only functions for exceptional cases.
 
 ## What the migrations install
 
-| Version suffix | Change                                                                                                                   |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `00100`        | Public tables, constraints, private helpers, initial deny-by-default grants and RLS                                      |
-| `00200`        | Query indexes and normalized blacklist uniqueness                                                                        |
-| `00300`        | Three roles and eight bid statuses                                                                                       |
-| `00400`        | Role and assignment checks, job snapshots, blacklist, and bid/resume lifecycle functions                                 |
-| `00500`        | Auth provisioning and email synchronization, backfill of existing email-backed Auth users, update and integrity triggers |
-| `00600`        | Public table policies, scoped grants and RPC grants                                                                      |
-| `00700`        | Current application permissions, manager bid/profile functions, bootstrap state, and last-admin protection               |
-| `00800`        | Referenced status protection and read-only role catalog                                                                  |
-| `00900`        | Transactional, service-role-only reservation of the first new admin identity                                             |
-| `01000`        | Operator-only account repair and adoption of a verified existing first admin                                             |
+| Version suffix   | Change                                                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `00100`          | Public tables, constraints, private helpers, initial deny-by-default grants and RLS                                      |
+| `00200`          | Query indexes and normalized blacklist uniqueness                                                                        |
+| `00300`          | Three roles and eight bid statuses                                                                                       |
+| `00400`          | Role and assignment checks, job snapshots, blacklist, and bid/resume lifecycle functions                                 |
+| `00500`          | Auth provisioning and email synchronization, backfill of existing email-backed Auth users, update and integrity triggers |
+| `00600`          | Public table policies, scoped grants and RPC grants                                                                      |
+| `00700`          | Current application permissions, manager bid/profile functions, bootstrap state, and last-admin protection               |
+| `00800`          | Referenced status protection and read-only role catalog                                                                  |
+| `00900`          | Transactional, service-role-only reservation of the first new admin identity                                             |
+| `01000`          | Operator-only account repair and adoption of a verified existing first admin                                             |
+| `20261213000100` | Nullable job link and URL, manual bid RPC, and bid owner and timestamp protection                                        |
 
 The nine public tables are `roles`, `users`, `profiles`, `user_profiles`, `bid_statuses`, `jobs`, `bids`, `resumes`, and `blacklist_companies`. `job_bid_private.admin_bootstrap` is a private singleton. There are no custom PostgreSQL enum types. Roles and bid statuses are lookup rows. Account status, job work type and employment type are text with check constraints. The [database design](database-design.md) documents the columns, foreign keys, indexes, JSON shapes, and permission matrix. For physical definitions of every function, trigger, policy and index, use the migrations in the order above.
+
+## Update an existing installation for manual bids
+
+1. Verify the target project and confirm that migration history matches its schema. If the first ten migrations are already recorded, the dry run in step 3 should list only `20261213000100_manual_bids.sql`.
+2. In the target project's SQL Editor, check that the existing timestamp is `timestamp with time zone` and that there are zero bids without a timestamp.
+
+   ```sql
+   select data_type, is_nullable, column_default
+   from information_schema.columns
+   where table_schema = 'public' and table_name = 'bids' and column_name = 'datetime';
+
+   select count(*) as bids_missing_datetime from public.bids where datetime is null;
+   ```
+
+3. Apply the migration using the commands in step 3 below. Deploy the updated Render API and Vercel frontend together immediately afterward. The bid creation payload changes, so an older frontend may fail to create bids during the rollout.
+4. In the updated Job Tracker, create a bid with an empty URL, edit it, and switch timezones. Verify that it displays the generated bid date, and that editing an existing linked bid preserves its original timestamp and job link.
 
 ## 1. Verify the target and pause signup
 
@@ -73,7 +90,7 @@ npx --yes supabase@3.6.0 migration list --remote
 npx --yes supabase@3.6.0 db push --remote --dry-run
 ```
 
-For the empty project, expect all ten local migrations from `20261212000100` through `20261212001000` to be pending, with no unexpected remote-only migration. Inspect the dry-run before executing the write.
+For the empty project, expect all eleven local migrations from `20261212000100` through `20261213000100` to be pending, with no unexpected remote-only migration. Inspect the dry-run before executing the write.
 
 ```bash
 npx --yes supabase@3.6.0 db push --remote

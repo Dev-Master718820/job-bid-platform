@@ -57,13 +57,13 @@ select lives_ok(
 );
 select lives_ok(
     $$select public.create_bid('30000000-0000-4000-8000-000000000011',
-      '30000000-0000-4000-8000-000000000021','{"name":"Shared bid"}','30000000-0000-4000-8000-000000000004')$$,
-    'admins can create a bid for an assigned user'
+      '30000000-0000-4000-8000-000000000021','{"name":"Shared bid"}')$$,
+    'admins can create a linked bid under their own account'
 );
 select lives_ok(
     $$select public.create_bid('30000000-0000-4000-8000-000000000012',
-      '30000000-0000-4000-8000-000000000021','{"name":"Private bid"}','30000000-0000-4000-8000-000000000004')$$,
-    'admins can create a private bid for another assigned profile'
+      '30000000-0000-4000-8000-000000000021','{"name":"Private bid"}')$$,
+    'admins can create a linked bid on any profile'
 );
 select is((select count(*) from public.resumes), 2::bigint, 'admin sees all bid resumes');
 
@@ -105,13 +105,13 @@ select is_empty($$select name from public.profiles where name = 'Changed'$$, 'ma
 select is((select count(*) from public.bids), 1::bigint, 'manager sees other owners on an assigned profile');
 select results_eq(
     $$select owner_name from public.bid_owner_names(array(select id from public.bids))$$,
-    $$values ('Other'::text)$$, 'visible bid can return the owner name'
+    $$values ('Admin'::text)$$, 'visible bid can return the owner name'
 );
 select is_empty($$select email from public.users$$, 'manager cannot read the owner email from the account table');
 select lives_ok(
     $$select public.create_bid_details('30000000-0000-4000-8000-000000000011',
-      '30000000-0000-4000-8000-000000000021','{"name":"Manager bid"}','2026-12-12T21:00:00Z',
-      (select id from public.bid_statuses where type='pending'))$$, 'manager can create a bid using an assigned profile'
+      '30000000-0000-4000-8000-000000000021','{"name":"Manager bid"}',
+      bid_status_id => (select id from public.bid_statuses where type='pending'))$$, 'manager can create a bid using an assigned profile'
 );
 select throws_ok(
     $$select public.create_bid('30000000-0000-4000-8000-000000000012',

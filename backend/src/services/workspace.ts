@@ -1,6 +1,6 @@
 import type {
-  bidCreateSchema,
-  bidPatchSchema,
+  CreateBidInput,
+  UpdateBidInput,
   profileCreateSchema,
   profilePatchSchema,
 } from "@job-bid/shared";
@@ -47,26 +47,17 @@ export async function deleteProfile(context: Context, id: string) {
   if (error) databaseError(error);
 }
 
-export async function createBid(
-  context: Context,
-  input: z.infer<typeof bidCreateSchema>,
-) {
+export async function createBid(context: Context, input: CreateBidInput) {
   await requireProfileWriteAccess(context, input.profile_id);
-  if (
-    context.account.role !== "admin" &&
-    input.user_id &&
-    input.user_id !== context.account.id
-  ) {
-    throw forbidden("Managers can create bids only under their own account.");
-  }
   const created = value(
-    await context.db.rpc("create_bid_details", {
+    await context.db.rpc("create_manual_bid", {
       profile_id: input.profile_id,
-      job_id: input.job_id,
+      company: input.company,
+      role: input.role,
+      job_description: input.job_description ?? undefined,
+      job_url: input.job_url ?? undefined,
       resume_content: input.resume_content,
-      bid_datetime: input.datetime,
       bid_status_id: input.status_id,
-      for_user_id: input.user_id,
     }),
     "Bid",
   );
@@ -76,20 +67,16 @@ export async function createBid(
 export async function updateBid(
   context: Context,
   id: string,
-  input: z.infer<typeof bidPatchSchema>,
+  input: UpdateBidInput,
 ) {
-  if (
-    context.account.role === "bidder" ||
-    (context.account.role !== "admin" && input.user_id !== undefined)
-  ) {
-    throw forbidden();
-  }
+  if (context.account.role === "bidder") throw forbidden();
   if (input.profile_id)
     await requireProfileWriteAccess(context, input.profile_id);
+  const { unlink_job, ...changes } = input;
   value(
     await context.db
       .from("bids")
-      .update(input)
+      .update(unlink_job ? { ...changes, job_id: null } : changes)
       .eq("id", id)
       .select("id")
       .maybeSingle(),

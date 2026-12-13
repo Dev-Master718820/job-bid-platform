@@ -121,7 +121,7 @@ select throws_ok(
 select throws_ok(
     $$update public.bids set user_id = '20000000-0000-4000-8000-000000000002',
       profile_id = '20000000-0000-4000-8000-000000000012'$$,
-    '23503', 'The profile must be assigned to the bid owner', 'changing ownership revalidates the assignment'
+    '42501', 'Bid owner, original timestamp and resume relationship are immutable', 'bid ownership is immutable'
 );
 
 update public.jobs set company = 'Renamed', role = 'Renamed', url = 'new', job_description = null

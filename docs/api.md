@@ -21,10 +21,41 @@ Base URL for application resources is `/api/v1`. All application requests requir
 | Admin resumes      | GET `/admin/resumes`, GET or PATCH `/admin/resumes/:id`                                                                             | Admin, creation and deletion through bids           |
 | Admin blacklist    | GET or POST `/admin/blacklist-companies`, GET, PATCH or DELETE `/admin/blacklist-companies/:id`                                     | Admin                                               |
 
-Lists support `page`, `limit` (1–100), `search`, and resource-specific `sortBy` and `sortOrder`. Profiles support `assignedTo`. Bids support `profileId`, `statusId`, and ISO timestamps `from` and `to`. Bid search matches company, historical role, and job URL. Resume search accepts an exact UUID. Assignment search matches user name, email, or profile name.
+Lists support `page`, `limit` (1–100), `search`, and resource-specific `sortBy` and `sortOrder`. Profiles support `assignedTo`. Bids support `profileId`, `statusId`, and ISO timestamps `from` (inclusive) and `to` (exclusive). The tracker converts calendar-day boundaries in its selected display timezone to UTC. Bid search matches company, historical role, and job URL. Resume search accepts an exact UUID. Assignment search matches user name, email, or profile name.
 
 A normal success returns `{"success":true,"data":…}`. Paginated results include `pagination` with `page`, `limit`, `total`, and `totalPages`. Creation returns 201 and deletion returns 204 with an empty body. Errors include a stable `error.code`, a `message`, and optionally field-level `details`. Invalid or expired sessions return 401, inactive accounts or forbidden actions return 403, invisible or missing rows return 404, conflicting relationships or duplicate records return 409, and invalid request fields return 422.
 
-Bid creation accepts a `profile_id`, `job_id` and a JSON object as `resume_content`. Optionally pass `datetime`, `status_id` and, for admins, `user_id`. When omitted, status defaults to the database's draft status. The status-specific PATCH accepts `{"status_id":3}`, where the actual ID comes from the status list. Job snapshots and resume links are immutable.
+Create a manual bid with `POST /api/v1/bids`. Status defaults to the database's draft status. The API derives the owner from the authenticated account, and PostgreSQL assigns the timestamp and creates the linked resume atomically.
+
+```json
+{
+  "profile_id": "71000000-0000-4000-8000-000000000011",
+  "company": "Example Company",
+  "role": "Senior Software Engineer",
+  "job_description": "Complete job description",
+  "job_url": null,
+  "resume_content": {}
+}
+```
+
+The 201 response includes the bid's ID, owner, resume, selected status, UTC timestamps, and supplied job information. An omitted, null or blank create URL is stored as null. This is an abbreviated response.
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "71000000-0000-4000-8000-000000000012",
+    "user_id": "71000000-0000-4000-8000-000000000013",
+    "resume_id": "71000000-0000-4000-8000-000000000014",
+    "company": "Example Company",
+    "role": "Senior Software Engineer",
+    "job_id": null,
+    "job_url": null,
+    "datetime": "2026-12-13T13:30:00.000Z"
+  }
+}
+```
+
+Patch job information, profile or status with `PATCH /api/v1/bids/:id`. An omitted `job_url` preserves the existing value. An explicit `null` or blank clears it. Existing linked bids retain `job_id` on normal edits. Pass `{"unlink_job":true}` explicitly to detach a link while preserving the stored job information. The owner, original timestamp and resume ID are immutable. Status updates via `PATCH /api/v1/bids/:id/status` accept `{"status_id":3}`, where the actual ID comes from the status list.
 
 For user updates, send either `{"name":"Updated Name"}` or `{"email":"new@example.com"}` per PATCH. Email changes are managed through Supabase Auth. Role and status updates use their own endpoints. A user cannot change their own role or status.

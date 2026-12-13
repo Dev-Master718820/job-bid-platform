@@ -2,6 +2,8 @@ import type { z } from "zod";
 import type { Database } from "./database.generated.js";
 import type {
   accountStatusSchema,
+  bidCreateSchema,
+  bidPatchSchema,
   profileSchema,
   roleSchema,
 } from "./schemas.js";
@@ -27,7 +29,9 @@ export type Profile = Omit<
     z.infer<typeof profileSchema>,
     "experience" | "education" | "certification"
   >;
-export type Bid = Row<"bids"> & {
+export type CreateBidInput = z.output<typeof bidCreateSchema>;
+export type UpdateBidInput = z.output<typeof bidPatchSchema>;
+export type BidResponse = Row<"bids"> & {
   profile_name?: string | null;
   owner_name?: string | null;
   status_type?: string | null;
