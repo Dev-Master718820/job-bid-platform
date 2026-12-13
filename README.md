@@ -76,7 +76,7 @@ The script uses a service-role-only function to reserve a specific Auth UUID and
 | Resumes                          | Read and edit through Admin                         | Read resumes of visible bids                                                                                           | Read resumes of visible bids                        |
 | Accounts, assignments, blacklist | Administer                                          | No admin endpoints                                                                                                     | No admin endpoints                                  |
 
-Managers can move bids between profiles they can access if the bid owner is assigned to the destination profile. Administrators can change another user's role or status. Role IDs and bid status IDs come from the database. A resume is created and removed with its bid. The Job Board, Resume Generator and Dashboard are titled placeholders for later phases.
+Managers can move bids between profiles they can access if the bid owner is assigned to the destination profile. Administrators can change another user's role or status. Role IDs and bid status IDs come from the database. A resume is created and removed with its bid. The Job Board and Dashboard are titled placeholders for later phases. The Resume Generator supports profile drafts, template editing, PDF and DOCX export, and saving an Applied bid. See the [Resume Generator implementation notes](docs/resume-generator-progress.md).
 
 ## Project structure
 

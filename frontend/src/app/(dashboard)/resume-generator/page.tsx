@@ -1,4 +1,6 @@
-import { PageHeader } from "@/components/layout/shell";
+import { ResumeWorkspace } from "@/components/resume/resume-workspace";
+import "./resume-generator.css";
+
 export default function Page() {
-  return <PageHeader title="Resume Generator" />;
+  return <ResumeWorkspace />;
 }

@@ -15,6 +15,8 @@ const envSchema = z.object({
   LOG_LEVEL: z
     .enum(["silent", "fatal", "error", "warn", "info", "debug", "trace"])
     .default("info"),
+  OPENAI_API_KEY: z.string().min(1).optional(),
+  RESUME_AI_MODEL: z.string().min(1).optional(),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
 });
 
@@ -71,6 +73,7 @@ export function readEnv(input: NodeJS.ProcessEnv) {
     publishableKey,
     secretKey,
     logLevel: env.LOG_LEVEL,
+    resumeAi: { key: env.OPENAI_API_KEY, model: env.RESUME_AI_MODEL },
     trustProxyHops: env.TRUST_PROXY_HOPS,
   };
 }

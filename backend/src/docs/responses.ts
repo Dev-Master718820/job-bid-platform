@@ -1,5 +1,7 @@
 import {
   accountStatuses,
+  atsResultSchema,
+  resumeDocumentSchema,
   jobSchema,
   profileSchema,
   roles,
@@ -15,6 +17,11 @@ const dated = z.object({
 const status = z.object({ id: z.number().int(), type: z.string() });
 const name = z.object({ name: z.string() });
 export const payloadSchemas = {
+  AtsAnalysis: atsResultSchema,
+  TailoredResume: z.object({
+    resume: resumeDocumentSchema,
+    analysis: atsResultSchema,
+  }),
   Account: z.object({
     id: uuid,
     name: z.string(),
@@ -79,6 +86,8 @@ export const payloadSchemas = {
 };
 
 const resourceSchemas: Record<string, keyof typeof payloadSchemas> = {
+  "analyze-ats": "AtsAnalysis",
+  generate: "TailoredResume",
   auth: "Account",
   profiles: "Profile",
   bids: "Bid",
@@ -94,7 +103,7 @@ const resourceSchemas: Record<string, keyof typeof payloadSchemas> = {
 export function responseBody(path: string, multiple: boolean) {
   const [, first, second] = path.split("/");
   const ref = {
-    $ref: `#/components/schemas/${resourceSchemas[first === "admin" ? second : first]}`,
+    $ref: `#/components/schemas/${resourceSchemas[first === "admin" || first === "resume-generator" ? second : first]}`,
   };
   return multiple ? { type: "array", items: ref } : ref;
 }

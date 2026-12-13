@@ -59,3 +59,16 @@ The 201 response includes the bid's ID, owner, resume, selected status, UTC time
 Patch job information, profile or status with `PATCH /api/v1/bids/:id`. An omitted `job_url` preserves the existing value. An explicit `null` or blank clears it. Existing linked bids retain `job_id` on normal edits. Pass `{"unlink_job":true}` explicitly to detach a link while preserving the stored job information. The owner, original timestamp and resume ID are immutable. Status updates via `PATCH /api/v1/bids/:id/status` accept `{"status_id":3}`, where the actual ID comes from the status list.
 
 For user updates, send either `{"name":"Updated Name"}` or `{"email":"new@example.com"}` per PATCH. Email changes are managed through Supabase Auth. Role and status updates use their own endpoints. A user cannot change their own role or status.
+
+## Resume Generator
+
+Both endpoints below require an active account. A supplied `profile_id` is read through the caller's existing profile permissions.
+
+| Method | Path                                   | Result                                                                                                        |
+| ------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| POST   | `/api/v1/resume-generator/analyze-ats` | Estimated compatibility or general document quality, category scores, requirement groups, and recommendations |
+| POST   | `/api/v1/resume-generator/generate`    | A tailored resume and its ATS analysis                                                                        |
+
+Both accept `{ "profile_id": "<uuid>", "resume": { ... }, "formatting": { ... }, "job_description": "..." }`. Analysis also works without a profile or usable job description and reports document quality in that case. Tailoring requires both. Resume and formatting JSON downloads from the editor use the same validated data structures. No new API or database permission is required to save an Applied bid. The generator sends its validated resume and formatting as `resume_content` through the existing bid creation endpoint.
+
+Only Tailor calls the AI provider. Set `OPENAI_API_KEY` and `RESUME_AI_MODEL` on the API server to enable it. Use a model that supports structured output in the Responses API. The backend sends numbered resume facts without the personal contact fields and accepts only a complete ordering of existing items. The limit is five attempts per active account per hour per API process. AI results never set the ATS score.

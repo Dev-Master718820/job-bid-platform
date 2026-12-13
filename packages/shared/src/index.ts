@@ -61,3 +61,5 @@ export type ApiFailure = {
   success: false;
   error: { code: string; message: string; details?: ApiIssue[] };
 };
+
+export * from "./resume-generator.js";

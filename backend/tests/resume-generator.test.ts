@@ -1,0 +1,253 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  defaultResumeFormatting,
+  importResumeContent,
+  migrateResumeFormatting,
+  paintSchema,
+  resumeTemplateCatalog,
+  resumeFromProfile,
+} from "@job-bid/shared";
+import type { Profile, ResumeRequest } from "@job-bid/shared";
+import { analyzeResume } from "../src/services/ats-analysis.service.js";
+import {
+  fillTailoredSummary,
+  tailorResume,
+} from "../src/services/resume-tailor.js";
+
+const profile: Profile = {
+  id: "75000000-0000-4000-8000-000000000001",
+  created_at: "",
+  updated_at: "",
+  name: "Avery Smith",
+  address: null,
+  email_address: "avery@example.com",
+  phone_number: null,
+  experience: [
+    {
+      position: "Backend Engineer",
+      company: "Pine",
+      location: "",
+      from: "2022-02",
+      to: null,
+      work_type: "remote",
+      employment_type: "full_time",
+    },
+  ],
+  main_skills: ["TypeScript", "PostgreSQL"],
+  education: [],
+  certification: [],
+};
+const resume = resumeFromProfile(profile);
+const input: ResumeRequest = {
+  profile_id: profile.id,
+  resume,
+  formatting: defaultResumeFormatting(),
+  job_description:
+    "Required: TypeScript, PostgreSQL, Kubernetes\nPreferred: AWS Certification. Join our backend engineer team.",
+};
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("resume analysis and templates", () => {
+  it("scores supported evidence and keeps required and preferred gaps separate", () => {
+    const result = analyzeResume(input, profile);
+    expect(result.quality_only).toBe(false);
+    expect(result.keywords.matched.map((x) => x.term)).toEqual(
+      expect.arrayContaining(["TypeScript", "PostgreSQL"]),
+    );
+    expect(result.keywords.missing).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ term: "Kubernetes", priority: "required" }),
+        expect.objectContaining({
+          term: "AWS Certification",
+          priority: "preferred",
+        }),
+      ]),
+    );
+    const categories = Object.values(result.categories);
+    expect(categories.reduce((sum, category) => sum + category.weight, 0)).toBe(
+      100,
+    );
+    const available = categories.filter((item) => item.score !== null);
+    expect(result.overall_score).toBe(
+      Math.round(
+        available.reduce((sum, item) => sum + item.score! * item.weight, 0) /
+          available.reduce((sum, item) => sum + item.weight, 0),
+      ),
+    );
+  });
+  it("gives no credit for self-reported additions that the profile cannot verify", () => {
+    const resume = {
+      ...input.resume,
+      summary: "Kubernetes and AWS Certification",
+    };
+    const result = analyzeResume({ ...input, resume }, profile);
+    expect(result.keywords.matched.some((x) => x.term === "Kubernetes")).toBe(
+      false,
+    );
+    expect(result.keywords.partial).toEqual(
+      expect.arrayContaining([expect.objectContaining({ term: "Kubernetes" })]),
+    );
+    expect(
+      result.recommendations.some((x) => x.text.includes("Kubernetes")),
+    ).toBe(false);
+  });
+  it("reports document quality when job requirements or profile evidence are unavailable", () => {
+    for (const result of [
+      analyzeResume({ ...input, job_description: "" }, profile),
+      analyzeResume(input),
+    ]) {
+      expect(result.quality_only).toBe(true);
+      expect(result.categories.keyword_match.score).toBeNull();
+      expect(result.categories.structure.score).not.toBeNull();
+    }
+  });
+  it("does not penalize the multi-color banner solely for using a gradient", () => {
+    const banner = analyzeResume(input, profile);
+    const creative = analyzeResume(
+      { ...input, formatting: defaultResumeFormatting("portfolio") },
+      profile,
+    );
+    expect(banner.categories.formatting.score).toBeGreaterThan(
+      creative.categories.formatting.score!,
+    );
+    expect(
+      new Set(resumeTemplateCatalog.map((template) => template.layout)).size,
+    ).toBe(12);
+  });
+  it("migrates legacy color strings, preserves version 2 settings and validates stops", () => {
+    const legacy = migrateResumeFormatting({
+      schema_version: 1,
+      template: "classic",
+      colors: { page_background: "#FEFDFD" },
+    });
+    expect(legacy).toMatchObject({
+      schema_version: 2,
+      template: "classic",
+      colors: { page_background: { type: "solid", value: "#FEFDFD" } },
+    });
+    expect(migrateResumeFormatting(legacy)).toEqual(legacy);
+    expect(
+      paintSchema.safeParse({
+        type: "radial-gradient",
+        stops: [{ color: "#FFFFFF", position: 110, opacity: 1 }],
+        opacity: 1,
+      }).success,
+    ).toBe(false);
+  });
+  it("imports the legacy bid resume JSON shape without inventing sections or facts", () => {
+    const imported = importResumeContent({
+      name: "Avery",
+      summary: "Backend engineer",
+      skills: ["PostgreSQL"],
+      experience: [
+        {
+          company: "Pine",
+          role: "Engineer",
+          start_date: "2022-02",
+          highlights: ["Developed reporting APIs."],
+        },
+      ],
+    });
+    expect(imported.sections[0].items[0]).toMatchObject({
+      title: "Engineer",
+      subtitle: "Pine",
+      from: "2022-02",
+      highlights: ["Developed reporting APIs."],
+    });
+    expect(imported.sections[1].items).toEqual([]);
+  });
+});
+
+describe("AI tailoring response validation", () => {
+  it("fills an empty summary using only profile-backed, visible resume facts", () => {
+    const revised = fillTailoredSummary(
+      {
+        ...resume,
+        sections: [
+          ...resume.sections,
+          {
+            kind: "skills",
+            title: "Skills",
+            items: [
+              {
+                title: "Kubernetes",
+                subtitle: "",
+                location: "",
+                from: "",
+                to: "",
+                highlights: [],
+              },
+            ],
+          },
+        ],
+      },
+      profile,
+    );
+    expect(revised.summary).toContain("Backend Engineer at Pine");
+    expect(revised.summary).toContain("PostgreSQL");
+    expect(revised.summary).not.toContain("Kubernetes");
+    expect(
+      fillTailoredSummary(
+        { ...resume, summary: "Candidate-written summary." },
+        profile,
+      ).summary,
+    ).toBe("Candidate-written summary.");
+  });
+  it("accepts only a reordering of the supplied facts", async () => {
+    const fetcher = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({
+        output: [
+          {
+            content: [
+              {
+                type: "output_text",
+                text: JSON.stringify({ order: [[0], [], [1, 0], []] }),
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const result = await tailorResume(input, {
+      key: "fixture-key",
+      model: "fixture-model",
+    });
+    expect(result.sections[2].items.map((item) => item.title)).toEqual([
+      "PostgreSQL",
+      "TypeScript",
+    ]);
+    expect(result.sections[0]).toEqual(input.resume.sections[0]);
+    const init: RequestInit = fetcher.mock.calls[0][1];
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      store: false,
+      max_output_tokens: 1600,
+    });
+    expect(init.body).not.toContain(profile.email_address);
+  });
+  it("rejects duplicate indices and reports unavailable configuration before network requests", async () => {
+    const fetcher = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({
+        output: [
+          {
+            content: [
+              {
+                type: "output_text",
+                text: JSON.stringify({ order: [[0], [], [0, 0], []] }),
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    await expect(tailorResume(input, {})).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+    await expect(
+      tailorResume(input, { key: "fixture-key", model: "fixture-model" }),
+    ).rejects.toMatchObject({ status: 502 });
+  });
+});

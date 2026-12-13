@@ -13,6 +13,7 @@ import type { EndpointInfo } from "./controllers/endpoints.js";
 import { openApi } from "./docs/openapi.js";
 import { authenticate } from "./middlewares/access.js";
 import { registerAdmin } from "./routes/admin.js";
+import { registerResumeGenerator } from "./routes/resume-generator.js";
 import { registerWorkspace } from "./routes/workspace.js";
 import { errorHandler, forbidden, notFound } from "./utils/http.js";
 
@@ -75,6 +76,7 @@ export function createApp(env: Env, supabase?: SupabaseAccess) {
   const register = endpointBinder(router, definitions);
   registerWorkspace(register);
   registerAdmin(register);
+  registerResumeGenerator(register, env);
   app.use(
     "/api/v1",
     authenticate(supabase ?? createSupabaseAccess(env, logger)),
