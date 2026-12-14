@@ -499,7 +499,7 @@ test("keeps Tailor job details editable and carries them into the Applied bid", 
         items: [
           {
             title: "PostgreSQL",
-            subtitle: "",
+            subtitle: "Databases",
             location: "",
             from: "",
             to: "",
@@ -570,6 +570,9 @@ test("keeps Tailor job details editable and carries them into the Applied bid", 
   });
   expect((await analysisResponse.json()).data.quality_only).toBe(true);
   await expect(preview.getByText(generated.summary)).toBeVisible();
+  await expect(
+    preview.getByText("Databases: PostgreSQL", { exact: true }),
+  ).toBeVisible();
   await expect(preview.getByText(generated.headline)).toBeVisible();
   await expect(
     source.getByText("The preview fits within the requested one-page limit."),
@@ -605,9 +608,9 @@ test("keeps Tailor job details editable and carries them into the Applied bid", 
   const docxDownload = page.waitForEvent("download");
   await page.getByRole("button", { name: "DOCX", exact: true }).click();
   const docxBytes = readFileSync((await (await docxDownload).path())!);
-  expect(strFromU8(unzipSync(docxBytes)["word/document.xml"])).toContain(
-    "Platform integrations engineer",
-  );
+  const wordDocument = strFromU8(unzipSync(docxBytes)["word/document.xml"]);
+  expect(wordDocument).toContain("Platform integrations engineer");
+  expect(wordDocument).toContain("Databases:");
   const { bytes } = await downloadPdf(page);
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const loading = getDocument({
@@ -622,6 +625,11 @@ test("keeps Tailor job details editable and carries them into the Applied bid", 
         .flatMap((item) => ("str" in item ? [item.str] : []))
         .join(" "),
     ).toContain("Platform integrations engineer");
+    expect(
+      content.items
+        .flatMap((item) => ("str" in item ? [item.str] : []))
+        .join(" "),
+    ).toMatch(/Databases\s*:\s*PostgreSQL/);
   } finally {
     await loading.destroy();
   }
@@ -688,7 +696,7 @@ test("formats a resume and uses the selected layout and paper size in exports", 
   ).toBeVisible();
   await expect(document).toHaveAttribute("data-columns", "left");
   await expect(
-    document.locator(".rg-doc-side").getByText("TypeScript", { exact: true }),
+    document.locator(".rg-doc-side").getByText(/\bTypeScript\b/),
   ).toBeVisible();
   await expect(document).toHaveCSS("padding-left", /^45\.3/);
   await expect(document.locator(".rg-doc-content")).toHaveCSS(

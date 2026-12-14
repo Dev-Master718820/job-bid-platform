@@ -5,6 +5,7 @@ import type {
   ResumePaint,
 } from "@job-bid/shared";
 import {
+  groupResumeSkills,
   resumeBulletSymbols,
   resumeColorTargets,
   resumeColumns,
@@ -158,10 +159,6 @@ export function ResumeDocument({
         )
       : [];
   const main = sections.filter((s) => !sidebarSections.includes(s));
-  if (template.layout === "tech")
-    main.sort(
-      (a, b) => Number(b.kind === "skills") - Number(a.kind === "skills"),
-    );
 
   function renderSection(section: Section, index: number) {
     const override = format.sectionColors?.[sectionColorKey(section)];
@@ -182,71 +179,81 @@ export function ResumeDocument({
         <h2>
           <span style={color("heading_text")}>{section.title}</span>
         </h2>
-        {section.kind === "skills" ? (
-          <ul className="rg-doc-skills">
-            {section.items
-              .filter((item) => item.title)
-              .map((item, i) => (
-                <li key={i}>
-                  <span style={color("skills_text")}>{item.title}</span>
-                </li>
-              ))}
-          </ul>
-        ) : (
-          section.items.map((item, i) => (
-            <article key={i} className="rg-doc-item">
-              <div className="rg-doc-item-top">
-                <h3>
-                  <span
-                    style={color(
-                      section.kind === "education"
-                        ? "education_text"
-                        : section.kind === "certifications"
-                          ? "certification_text"
-                          : "title_text",
-                    )}
-                  >
-                    {item.title}
-                  </span>
-                </h3>
-                <span style={color("date_text")} className="rg-doc-date">
-                  {formatDateRange(
-                    item.from,
-                    item.to,
-                    section.kind === "experience",
-                  )}
-                </span>
-              </div>
-              {(item.subtitle || item.location) && (
-                <div className="rg-doc-company">
-                  <span style={color("company_text")}>
-                    {[item.subtitle, item.location].filter(Boolean).join(" · ")}
-                  </span>
-                </div>
-              )}
-              {!!item.highlights.length && (
-                <ul>
-                  {item.highlights.map((entry, k) => (
-                    <li key={k}>
-                      {bulletStyle !== "none" && (
-                        <span
-                          aria-hidden="true"
-                          style={color("bullet_text")}
-                          className="rg-doc-bullet"
-                        >
-                          {bulletStyle === "numbered"
-                            ? k + 1 + "."
-                            : resumeBulletSymbols[bulletStyle]}
-                        </span>
-                      )}
-                      <span style={color("body_text")}>{entry}</span>
+        {section.kind === "skills"
+          ? groupResumeSkills(section.items).map(({ label, skills }) =>
+              label ? (
+                <p
+                  key={label}
+                  className="rg-doc-skill-group"
+                  style={color("skills_text")}
+                >
+                  <strong>{label}:</strong> {skills.join(", ")}
+                </p>
+              ) : (
+                <ul key="" className="rg-doc-skills">
+                  {skills.map((skill, index) => (
+                    <li key={index}>
+                      <span style={color("skills_text")}>{skill}</span>
                     </li>
                   ))}
                 </ul>
-              )}
-            </article>
-          ))
-        )}
+              ),
+            )
+          : section.items.map((item, i) => (
+              <article key={i} className="rg-doc-item">
+                <div className="rg-doc-item-top">
+                  <h3>
+                    <span
+                      style={color(
+                        section.kind === "education"
+                          ? "education_text"
+                          : section.kind === "certifications"
+                            ? "certification_text"
+                            : "title_text",
+                      )}
+                    >
+                      {item.title}
+                    </span>
+                  </h3>
+                  <span style={color("date_text")} className="rg-doc-date">
+                    {formatDateRange(
+                      item.from,
+                      item.to,
+                      section.kind === "experience",
+                    )}
+                  </span>
+                </div>
+                {(item.subtitle || item.location) && (
+                  <div className="rg-doc-company">
+                    <span style={color("company_text")}>
+                      {[item.subtitle, item.location]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </div>
+                )}
+                {!!item.highlights.length && (
+                  <ul>
+                    {item.highlights.map((entry, k) => (
+                      <li key={k}>
+                        {bulletStyle !== "none" && (
+                          <span
+                            aria-hidden="true"
+                            style={color("bullet_text")}
+                            className="rg-doc-bullet"
+                          >
+                            {bulletStyle === "numbered"
+                              ? k + 1 + "."
+                              : resumeBulletSymbols[bulletStyle]}
+                          </span>
+                        )}
+                        <span style={color("body_text")}>{entry}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </article>
+            ))}
       </section>
     );
   }

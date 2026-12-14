@@ -5,6 +5,7 @@ import {
   defaultIllustrativeResumePrompt,
   defaultResumeGenerationPrompt,
   resumeDocumentSchema,
+  resumeFromProfile,
   resumeKinds,
   type Profile,
   type ResumeDocumentData,
@@ -69,7 +70,6 @@ const outputSchema = z.strictObject({
 });
 type ModelOutput = z.infer<typeof outputSchema>;
 type ModelResume = ModelOutput["resume"];
-type ModelItem = ModelResume["sections"][number]["items"][number];
 
 // The provider still receives the strict schema. Locally, ancillary metadata
 // and omitted optional text should not invalidate an otherwise usable draft.
@@ -178,44 +178,29 @@ function employmentEvidence(row: Profile["experience"][number] | undefined) {
   ].filter((value): value is string => !!value);
 }
 
-const educationSubtitle = (entry: Profile["education"][number]) =>
-  [entry.school, entry.field].filter(Boolean).join(" · ");
-
-function supportedEducation(
-  item: ModelItem,
+function preserveCredentials(
+  draft: ModelResume,
   profile: Profile,
-  userPrompt: string,
-) {
-  return (
-    profile.education.some(
-      (entry) =>
-        same(item.title, entry.degree) &&
-        same(item.subtitle, educationSubtitle(entry)) &&
-        same(item.location, entry.location) &&
-        item.from === entry.from &&
-        item.to === (entry.to ?? ""),
-    ) ||
-    [item.title, item.subtitle, item.from].every((value) =>
-      normalizedIncludes(userPrompt, value),
+): ModelResume {
+  const official = resumeFromProfile(profile)
+    .sections.filter(
+      (section) =>
+        (section.kind === "education" || section.kind === "certifications") &&
+        section.items.length,
     )
-  );
-}
-
-function supportedCertification(
-  item: ModelItem,
-  profile: Profile,
-  userPrompt: string,
-) {
-  return (
-    profile.certification.some(
-      (entry) =>
-        same(item.title, entry.certification_name) &&
-        item.from === entry.issued_date.slice(0, 7),
-    ) ||
-    [item.title, item.from].every((value) =>
-      normalizedIncludes(userPrompt, value),
-    )
-  );
+    .map((section) => ({
+      ...section,
+      items: section.items.map((item) => ({ ...item, evidence: [] })),
+    }));
+  const pending = new Map(official.map((section) => [section.kind, section]));
+  const sections = draft.sections.flatMap((section) => {
+    if (section.kind !== "education" && section.kind !== "certifications")
+      return [section];
+    const saved = pending.get(section.kind);
+    pending.delete(section.kind);
+    return saved ? [saved] : [];
+  });
+  return { ...draft, sections: [...sections, ...pending.values()] };
 }
 
 function normalizeMonth(value: string) {
@@ -240,46 +225,6 @@ function repairIllustrativeResume(
           .map((bullet) => bullet.trim())
           .filter(Boolean),
       };
-      if (section.kind === "education") {
-        const matches = profile.education.filter(
-          (entry) =>
-            same(item.title, entry.degree) &&
-            (same(item.subtitle, educationSubtitle(entry)) ||
-              normalizedIncludes(item.subtitle, entry.school)),
-        );
-        const row = matches.length === 1 ? matches[0] : undefined;
-        if (row)
-          return [
-            {
-              ...item,
-              subtitle: educationSubtitle(row),
-              location: row.location,
-              from: row.from,
-              to: row.to ?? "",
-            },
-          ];
-        if (!supportedEducation(item, profile, prompt)) {
-          warnings.add(
-            "An education entry was omitted because it had no matching details in the profile or prompt.",
-          );
-          return [];
-        }
-      }
-      if (section.kind === "certifications") {
-        const matches = profile.certification.filter((entry) =>
-          same(item.title, entry.certification_name),
-        );
-        if (matches.length === 1)
-          return [
-            { ...item, from: matches[0].issued_date.slice(0, 7), to: "" },
-          ];
-        if (!supportedCertification(item, profile, prompt)) {
-          warnings.add(
-            "A certification was omitted because it had no matching details in the profile or prompt.",
-          );
-          return [];
-        }
-      }
       if (
         (source.from.trim() && !item.from) ||
         (source.to.trim() &&
@@ -421,18 +366,6 @@ function validateFacts(
             "Each experience bullet needs evidence from the same role or an explicit user statement naming its employer. Omit any unsupported metrics or bullets.",
           );
         }
-      } else if (
-        section.kind === "education" &&
-        !supportedEducation(item, profile, userPrompt)
-      ) {
-        issues.push(
-          "Use verified education and preserve the original degree, school, field, and dates.",
-        );
-      } else if (
-        section.kind === "certifications" &&
-        !supportedCertification(item, profile, userPrompt)
-      ) {
-        issues.push("Preserve verified certification names and issue dates.");
       } else if (
         section.kind === "skills" &&
         !illustrative &&
@@ -642,7 +575,6 @@ export async function tailorResume(
     ? input.custom_prompt
     : defaultPrompt;
   const userMessage = {
-    USER_GENERATION_PROMPT: prompt,
     CANDIDATE_PROFILE: {
       name,
       email_address,
@@ -656,7 +588,7 @@ export async function tailorResume(
     TARGET_JOB_DESCRIPTION: input.job_description ?? "",
   };
   const serialized = JSON.stringify(userMessage);
-  if (serialized.length > 350_000)
+  if (serialized.length + prompt.length > 350_000)
     throw new HttpError(
       422,
       "TAILOR_INPUT_TOO_LARGE",
@@ -702,6 +634,7 @@ export async function tailorResume(
                     },
                   ]
                 : []),
+              { role: "user", content: prompt },
             ],
             text: { format: responseFormat },
           },
@@ -768,7 +701,7 @@ export async function tailorResume(
       const recovered = illustrative
         ? repairIllustrativeResume(output.resume, profile, prompt)
         : { resume: output.resume, warnings: [] };
-      const candidate = recovered.resume;
+      const candidate = preserveCredentials(recovered.resume, profile);
       const facts = validateFacts(candidate, profile, prompt, illustrative);
       const parsed = resumeDocumentSchema.safeParse({
         ...candidate,

@@ -4,6 +4,7 @@ import type {
   ResumeFormatting,
 } from "@job-bid/shared";
 import {
+  groupResumeSkills,
   resumeBulletSymbols,
   resumeFonts,
   resumePageDimensions,
@@ -223,10 +224,6 @@ export async function makeResumeDocx(
         (item) => item.title || item.subtitle || item.highlights.length,
       ),
   );
-  if (template.layout === "tech")
-    sections.sort(
-      (a, b) => Number(b.kind === "skills") - Number(a.kind === "skills"),
-    );
   for (const section of sections) {
     const lane =
       side && (section.kind === "skills" || section.kind === "certifications")
@@ -235,22 +232,21 @@ export async function makeResumeDocx(
     const sectionPaint = format.sectionColors?.[sectionColorKey(section)];
     lane.push(heading(section.title, sectionPaint?.heading));
     if (section.kind === "skills") {
-      lane.push(
-        new Paragraph({
-          alignment: bodyAlign,
-          spacing: { line },
-          shading: shading("skills_background", sectionPaint?.background),
-          children: [
-            text(
-              section.items
-                .map((item) => item.title)
-                .filter(Boolean)
-                .join(" · "),
-              "skills_text",
-            ),
-          ],
-        }),
-      );
+      for (const { label, skills } of groupResumeSkills(section.items)) {
+        lane.push(
+          new Paragraph({
+            alignment: bodyAlign,
+            spacing: { line },
+            shading: shading("skills_background", sectionPaint?.background),
+            children: [
+              ...(label
+                ? [text(label + ": ", "skills_text", bodyFontSize, true)]
+                : []),
+              text(skills.join(label ? ", " : " · "), "skills_text"),
+            ],
+          }),
+        );
+      }
       continue;
     }
     for (const item of section.items.filter(

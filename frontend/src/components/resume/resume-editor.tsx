@@ -187,7 +187,23 @@ export function ResumeEditor({
                       <Trash2 size={15} />
                     </Button>
                   </div>
-                  {section.kind !== "skills" && (
+                  {section.kind === "skills" ? (
+                    <label className="rg-field">
+                      Category
+                      <input
+                        className="ui-input"
+                        value={item.subtitle}
+                        maxLength={400}
+                        placeholder="For example, Backend"
+                        onChange={(event) =>
+                          setItem(itemIndex, {
+                            ...item,
+                            subtitle: event.target.value,
+                          })
+                        }
+                      />
+                    </label>
+                  ) : (
                     <>
                       <div className="rg-form-grid">
                         {(

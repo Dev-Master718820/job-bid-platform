@@ -73,6 +73,18 @@ export const blankResumeItem = (): ResumeItem => ({
   to: "",
   highlights: [],
 });
+export function groupResumeSkills(items: readonly ResumeItem[]) {
+  const groups = new Map<string, { label: string; skills: string[] }>();
+  for (const { title, subtitle } of items) {
+    if (!title.trim()) continue;
+    const label = subtitle.trim().replace(/:$/, "").trimEnd();
+    const key = label.toLocaleLowerCase("en-US");
+    const group = groups.get(key) ?? { label, skills: [] };
+    group.skills.push(title);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
 export function resumeFromProfile(profile: Profile): ResumeDocumentData {
   return {
     name: profile.name,

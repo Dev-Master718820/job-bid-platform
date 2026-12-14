@@ -472,6 +472,10 @@
 .rg-kind-skills {
   background: var(--rg-local-background, var(--rg-skills_background));
 }
+.rg-doc-skill-group {
+  margin: 0 0 0.35em;
+  overflow-wrap: anywhere;
+}
 .rg-doc-skills {
   display: flex;
   flex-wrap: wrap;
