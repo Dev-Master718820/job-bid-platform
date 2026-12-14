@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app.js";
 import { readEnv } from "../src/config/env.js";
 import type { DatabaseClient, SupabaseAccess } from "../src/config/supabase.js";
+import { tailorResume } from "../src/services/resume-tailor.js";
+
+vi.mock("../src/services/resume-tailor.js");
 
 const id = "40000000-0000-4000-8000-000000000001";
 const profile = "40000000-0000-4000-8000-000000000002";
@@ -15,12 +18,23 @@ const env = readEnv({
   LOG_LEVEL: "silent",
 });
 
-function app() {
+function app(config = env) {
   const access: SupabaseAccess = {
     verify: async (token) =>
       ["valid", "bidder", "suspended"].includes(token) ? id : null,
     scoped(token) {
       return {
+        from: () => ({
+          select: () => ({
+            eq: (_column: string, value: string) => ({
+              maybeSingle: async () => ({
+                data:
+                  value === profile ? { id: profile, name: "Candidate" } : null,
+                error: null,
+              }),
+            }),
+          }),
+        }),
         rpc: () => ({
           maybeSingle: async () => ({
             data:
@@ -42,10 +56,41 @@ function app() {
       throw new Error("Privileged auth must not be called in this test");
     },
   };
-  return createApp(env, access).app;
+  return createApp(config, access).app;
 }
 
 describe("REST API boundary", () => {
+  it("accepts more than five resume generation requests from the same account", async () => {
+    const model = "test-model";
+    const generate = vi.mocked(tailorResume);
+    generate.mockResolvedValue({
+      resume: {
+        name: "Candidate",
+        headline: "Software Engineer",
+        email: "",
+        phone: "",
+        location: "",
+        link: "",
+        summary: "",
+        sections: [],
+      },
+      warnings: [],
+      generation: { model, corrected: false, requested_pages: null },
+    });
+    const api = request(
+      app({ ...env, resumeAi: { key: "fixture-key", model, models: [model] } }),
+    );
+
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await api
+        .post("/api/v1/resume-generator/generate")
+        .auth("valid", { type: "bearer" })
+        .send({ profile_id: profile, custom_prompt: "Tailor my resume." })
+        .expect(200);
+    }
+    expect(generate).toHaveBeenCalledTimes(6);
+  });
+
   it("exposes health without authentication", async () => {
     await request(app())
       .get("/health")

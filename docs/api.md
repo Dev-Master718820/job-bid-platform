@@ -73,4 +73,4 @@ Analysis accepts `profile_id`, `resume`, `formatting`, and `job_description`. It
 
 Extraction accepts `{ "url": "https://…" }` and returns identified posting details or an error that permits manual entry. Job URL, employer details, and the resume snapshot go through the existing Applied bid API.
 
-Only generation calls OpenAI. Configure `OPENAI_API_KEY`, `RESUME_AI_MODEL`, and optionally the comma-separated `RESUME_AI_MODELS` on the API server. The server checks model access and uses structured output. The limit is five generation attempts per active account per hour per API process.
+Only generation calls OpenAI. Configure `OPENAI_API_KEY`, `RESUME_AI_MODEL`, and optionally the comma-separated `RESUME_AI_MODELS` on the API server. The server checks model access and uses structured output. Generation is subject to the general API request limit and the OpenAI project's limits.

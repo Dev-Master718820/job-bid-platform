@@ -16,9 +16,7 @@ export function registerResumeGenerator(
   register: ReturnType<typeof endpointBinder>,
   env: Env,
 ) {
-  const usage = new Map<string, { window: number; count: number }>();
   const lookups = new Map<string, { window: number; count: number }>();
-  const windowMs = 60 * 60 * 1000;
   const tag = "Resume Generator";
   register(
     {
@@ -92,13 +90,6 @@ export function registerResumeGenerator(
           "TAILOR_UNAVAILABLE",
           "AI tailoring is unavailable. Ask your administrator to configure the server API key and model.",
         );
-      throttle(
-        usage,
-        context.account.id,
-        windowMs,
-        5,
-        "The AI tailoring limit was reached. Try again later.",
-      );
       return tailorResume(body, profile, {
         key: env.resumeAi.key,
         model: body.model ?? env.resumeAi.model,
