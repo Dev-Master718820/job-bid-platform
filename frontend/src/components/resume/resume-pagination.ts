@@ -3,6 +3,7 @@ type Page = {
   main: HTMLElement;
   side: HTMLElement | null;
   footer: HTMLElement | null;
+  content: HTMLElement;
 };
 
 function chunks(section: Element) {
@@ -63,14 +64,20 @@ export function paginateResume(source: HTMLElement): HTMLElement[] {
     const footer = sourceFooter?.cloneNode(true) as HTMLElement | null;
     if (footer) root.append(footer);
     measurement.append(root);
-    const page = { root, main, side, footer: footer ?? null };
+    const page = { root, main, side, content, footer: footer ?? null };
     pages.push(page);
     return page;
   }
   function fits(page: Page, section: Element) {
-    const deadline =
-      (page.footer?.getBoundingClientRect().top ??
-        page.root.getBoundingClientRect().bottom) - 35;
+    const bottomPadding = parseFloat(
+      getComputedStyle(page.content).paddingBottom,
+    );
+    const edge =
+      page.footer?.getBoundingClientRect().top ??
+      page.root.getBoundingClientRect().bottom -
+        parseFloat(getComputedStyle(page.root).paddingBottom) -
+        parseFloat(getComputedStyle(page.root).borderBottomWidth);
+    const deadline = edge - bottomPadding - 4;
     return section.getBoundingClientRect().bottom <= deadline;
   }
   function renderLane(

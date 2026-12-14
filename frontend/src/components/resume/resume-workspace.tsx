@@ -19,6 +19,8 @@ import {
   sampleResumeJson,
   migrateResumeFormatting,
   resumeDocumentSchema,
+  resumeColumns,
+  resumePageDimensions,
   resumeFromProfile,
   resumeRequestSchema,
   templateById,
@@ -135,6 +137,9 @@ export function ResumeWorkspace() {
     enabled: !!profileId,
   });
   const template = templateById(format.template);
+  const paper = resumePageDimensions(format.page);
+  const mediaWidth = (paper.width * 96) / 25.4;
+  const columnLayout = resumeColumns(template.layout, format.page);
   const signature = useMemo(
     () =>
       JSON.stringify({
@@ -244,14 +249,19 @@ export function ResumeWorkspace() {
       return { items, index: items.length - 1 };
     });
   }
-  const resizePreview = useCallback((element: HTMLDivElement | null) => {
-    if (!element) return;
-    const observer = new ResizeObserver(([entry]) =>
-      setScale(Math.max(0.24, Math.min(1, entry.contentRect.width / 794))),
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+  const resizePreview = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (!element) return;
+      const observer = new ResizeObserver(([entry]) =>
+        setScale(
+          Math.max(0.24, Math.min(1, entry.contentRect.width / mediaWidth)),
+        ),
+      );
+      observer.observe(element);
+      return () => observer.disconnect();
+    },
+    [mediaWidth],
+  );
   async function run(
     kind: NonNullable<typeof working>,
     task: () => Promise<void>,
@@ -434,7 +444,8 @@ export function ResumeWorkspace() {
       validatedResume();
       const { printResume } = await import("./resume-export");
       const documentNode = doc.current?.firstElementChild;
-      if (documentNode instanceof HTMLElement) printResume(documentNode);
+      if (documentNode instanceof HTMLElement)
+        printResume(documentNode, format.page);
     });
   }
   function exportJson(formatOnly: boolean) {
@@ -482,13 +493,24 @@ export function ResumeWorkspace() {
       setApplyError,
     );
   }
-  const showPages = useCallback((element: HTMLDivElement | null) => {
-    const source = doc.current?.firstElementChild;
-    if (element && source instanceof HTMLElement) {
-      const pages = paginateResume(source);
-      element.replaceChildren(...pages);
-    }
-  }, []);
+  const showPages = useCallback(
+    (element: HTMLDivElement | null) => {
+      const source = doc.current?.firstElementChild;
+      if (element && source instanceof HTMLElement) {
+        const pages = paginateResume(source);
+        element.replaceChildren(...pages);
+        const observer = new ResizeObserver(([entry]) => {
+          element.style.setProperty(
+            "--rg-page-zoom",
+            String(Math.min(0.85, entry.contentRect.width / mediaWidth)),
+          );
+        });
+        observer.observe(element);
+        return () => observer.disconnect();
+      }
+    },
+    [mediaWidth],
+  );
   const nameReady = !!resume.name.trim();
   const actionsReady = nameReady && !json.blocked && !working;
   return (
@@ -804,11 +826,18 @@ export function ResumeWorkspace() {
             <span>{template.name}</span>
           </div>
           <div className="rg-preview-frame" ref={resizePreview}>
-            <div ref={doc} className="rg-preview-sheet" style={{ zoom: scale }}>
+            <div
+              ref={doc}
+              className="rg-preview-sheet"
+              style={{ zoom: scale, width: paper.width + "mm" }}
+            >
               {nameReady ? (
                 <ResumeDocument resume={resume} format={format} />
               ) : (
-                <div className="rg-empty-preview">
+                <div
+                  className="rg-empty-preview"
+                  style={{ minHeight: paper.height + "mm" }}
+                >
                   <span>
                     <FileText size={31} />
                   </span>
@@ -822,8 +851,10 @@ export function ResumeWorkspace() {
             </div>
           </div>
           <div className="rg-preview-foot rg-row">
-            A4 · Selectable document text ·{" "}
-            {template.ats ? "Single column" : "Visual layout"}{" "}
+            {format.page?.size ?? "A4"}
+            {format.page?.orientation === "landscape" ? " landscape" : ""} ·
+            Selectable document text ·{" "}
+            {columnLayout === "single" ? "Single column" : "Visual layout"}{" "}
             <Button
               flavor="secondary"
               disabled={!nameReady}

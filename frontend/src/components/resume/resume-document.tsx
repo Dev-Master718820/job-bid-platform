@@ -4,7 +4,15 @@ import type {
   ResumeFormatting,
   ResumePaint,
 } from "@job-bid/shared";
-import { resumeColorTargets, templateById } from "@job-bid/shared";
+import {
+  resumeBulletSymbols,
+  resumeColorTargets,
+  resumeColumns,
+  resumeFonts,
+  resumePageDimensions,
+  resumeSides,
+  templateById,
+} from "@job-bid/shared";
 import type { CSSProperties } from "react";
 import { CircleUserRound, Globe, Mail, MapPin, Phone } from "lucide-react";
 
@@ -70,6 +78,13 @@ export function ResumeDocument({
   thumbnail?: boolean;
 }) {
   const template = templateById(format.template);
+  const paper = resumePageDimensions(format.page);
+  const page = format.page;
+  const typography = format.typography;
+  const titles = format.sectionTitles;
+  const bullets = format.bullets;
+  const columns = resumeColumns(template.layout, page);
+  const bulletStyle = bullets?.style ?? "disc";
   const color = (key: ResumeColorKey) => textPaint(format.colors[key]);
   const theme = Object.fromEntries(
     backgroundTargets.map((key) => [
@@ -79,6 +94,44 @@ export function ResumeDocument({
   );
   const body = {
     ...theme,
+    "--rg-font": resumeFonts[format.font][1],
+    "--rg-page-width": paper.width + "mm",
+    "--rg-page-height": paper.height + "mm",
+    "--rg-column-gap":
+      page?.columnGap === undefined ? undefined : page.columnGap + "px",
+    "--rg-side-width":
+      page?.sidebarWidth === undefined ? undefined : page.sidebarWidth + "%",
+    "--rg-custom-section-gap":
+      page?.sectionGap === undefined ? undefined : page.sectionGap + "px",
+    "--rg-entry-gap":
+      page?.entryGap === undefined ? undefined : page.entryGap + "px",
+    "--rg-body-size":
+      typography?.bodySize === undefined
+        ? undefined
+        : typography.bodySize + "pt",
+    "--rg-body-line": typography?.lineHeight,
+    "--rg-title-font": titles?.font ? resumeFonts[titles.font][1] : undefined,
+    "--rg-title-size":
+      titles?.size === undefined ? undefined : titles.size + "pt",
+    "--rg-title-weight": titles?.weight,
+    "--rg-title-case": titles?.case === "normal" ? "none" : titles?.case,
+    "--rg-title-align": titles?.align,
+    "--rg-title-gap": titles?.gap === undefined ? undefined : titles.gap + "px",
+    "--rg-divider-ink": paintColor(format.colors.divider) ?? "#DCE5EC",
+    "--rg-bullet-gap":
+      bullets?.gap === undefined ? undefined : bullets.gap + "px",
+    "--rg-bullet-indent":
+      bullets?.indent === undefined ? undefined : bullets.indent + "px",
+    ...Object.fromEntries(
+      resumeSides.flatMap((side) => [
+        ...(page?.margin?.[side] === undefined
+          ? []
+          : [["--rg-margin-" + side, page.margin[side] + "mm"]]),
+        ...(page?.padding?.[side] === undefined
+          ? []
+          : [["--rg-content-" + side, page.padding[side] + "px"]]),
+      ]),
+    ),
     color: paintColor(format.colors.body_text),
     "--rg-page-border-image": paintImage(format.colors.page_border),
     "--rg-section-border-image": paintImage(format.colors.section_border),
@@ -98,13 +151,12 @@ export function ResumeDocument({
       s.visible !== false &&
       s.items.some((i) => i.title || i.subtitle || i.highlights.length),
   );
-  const sidebar =
-    template.layout === "left" ||
-    template.layout === "right" ||
-    template.layout === "feature";
-  const sidebarSections = sidebar
-    ? sections.filter((s) => s.kind === "skills" || s.kind === "certifications")
-    : [];
+  const sidebarSections =
+    columns !== "single"
+      ? sections.filter(
+          (s) => s.kind === "skills" || s.kind === "certifications",
+        )
+      : [];
   const main = sections.filter((s) => !sidebarSections.includes(s));
   if (template.layout === "tech")
     main.sort(
@@ -176,13 +228,17 @@ export function ResumeDocument({
                 <ul>
                   {item.highlights.map((entry, k) => (
                     <li key={k}>
-                      <span
-                        aria-hidden="true"
-                        style={color("bullet_text")}
-                        className="rg-doc-bullet"
-                      >
-                        •
-                      </span>
+                      {bulletStyle !== "none" && (
+                        <span
+                          aria-hidden="true"
+                          style={color("bullet_text")}
+                          className="rg-doc-bullet"
+                        >
+                          {bulletStyle === "numbered"
+                            ? k + 1 + "."
+                            : resumeBulletSymbols[bulletStyle]}
+                        </span>
+                      )}
                       <span style={color("body_text")}>{entry}</span>
                     </li>
                   ))}
@@ -196,8 +252,14 @@ export function ResumeDocument({
   }
   return (
     <div
-      className={`rg-doc rg-layout-${template.layout} rg-font-${format.font} rg-density-${format.density}${thumbnail ? " rg-document-thumbnail" : ""}`}
+      className={`rg-doc rg-layout-${template.layout} rg-density-${format.density}${thumbnail ? " rg-document-thumbnail" : ""}`}
       style={body}
+      data-columns={sidebarSections.length ? columns : "single"}
+      data-header-alignment={typography?.headerAlign}
+      data-body-alignment={typography?.bodyAlign}
+      data-footer-alignment={typography?.footerAlign}
+      data-title-rule={titles?.rule}
+      data-bullet-style={bulletStyle}
     >
       <header className="rg-doc-header">
         {format.decorations && (

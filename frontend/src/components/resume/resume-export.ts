@@ -3,7 +3,14 @@ import type {
   ResumeDocumentData,
   ResumeFormatting,
 } from "@job-bid/shared";
-import { templateById } from "@job-bid/shared";
+import {
+  resumeBulletSymbols,
+  resumeFonts,
+  resumePageDimensions,
+  resumeSides,
+  resumeTitleText,
+  templateById,
+} from "@job-bid/shared";
 import {
   Document,
   Footer,
@@ -14,6 +21,13 @@ import {
   ShadingType,
   BorderStyle,
   AlignmentType,
+  LevelFormat,
+  PageOrientation,
+  Table,
+  TableCell,
+  TableRow,
+  TableLayoutType,
+  WidthType,
   ExternalHyperlink,
 } from "docx";
 import {
@@ -30,10 +44,58 @@ export async function makeResumeDocx(
   const color = (key: ResumeColorKey) =>
     paintColor(format.colors[key])?.slice(1);
   const template = templateById(format.template);
-  const font = { sans: "Arial", serif: "Georgia", mono: "Courier New" }[
-    format.font
-  ];
+  const font = resumeFonts[format.font][0];
+  const page = format.page;
+  const typography = format.typography;
+  const titles = format.sectionTitles;
+  const bullets = format.bullets;
+  const bulletStyle = bullets?.style ?? "disc";
+  const paper = resumePageDimensions({ size: page?.size });
+  // docx takes portrait dimensions and swaps them when landscape is set.
+  const twips = (mm: number) => Math.round((mm * 1440) / 25.4);
+  const margin = Object.fromEntries(
+    resumeSides.map((side) => {
+      const horizontal = side === "left" || side === "right";
+      const densityPadding = { compact: 39, standard: 49, airy: 53 }[
+        format.density
+      ];
+      const edited =
+        page?.margin?.[side] !== undefined ||
+        page?.padding?.[side] !== undefined;
+      return [
+        side,
+        edited
+          ? twips(page?.margin?.[side] ?? 0) +
+            (page?.padding?.[side] ?? (horizontal ? densityPadding : 28)) * 15
+          : horizontal
+            ? 850
+            : 800,
+      ];
+    }),
+  );
   const space = { compact: 70, standard: 110, airy: 160 }[format.density];
+  const line = typography?.lineHeight
+    ? Math.round(typography.lineHeight * 240)
+    : undefined;
+  const align = {
+    left: AlignmentType.LEFT,
+    center: AlignmentType.CENTER,
+    right: AlignmentType.RIGHT,
+    justify: AlignmentType.JUSTIFIED,
+  };
+  const bodyAlign = align[typography?.bodyAlign ?? "left"];
+  const headerAlign =
+    align[
+      typography?.headerAlign ??
+        (template.layout === "center" ? "center" : "left")
+    ];
+  const footerAlign = align[typography?.footerAlign ?? "left"];
+  const bodyFontSize =
+    typography?.bodySize === undefined
+      ? 22
+      : Math.round(typography.bodySize * 2);
+  const headingFont = titles?.font ? resumeFonts[titles.font][0] : font;
+  let listInstance = 0;
   const shading = (
     key: ResumeColorKey,
     override?: import("@job-bid/shared").ResumePaint,
@@ -44,23 +106,23 @@ export async function makeResumeDocx(
   const text = (
     value: string,
     key: ResumeColorKey = "body_text",
-    size = 22,
+    size = bodyFontSize,
     bold = false,
+    family = font,
   ) =>
     new TextRun({
       text: value,
       color: color(key) ?? color("body_text"),
-      font,
+      font: family,
       size,
       bold,
     });
   const paragraph = (value: string, colorKey?: ResumeColorKey) =>
     new Paragraph({
       children: [text(value, colorKey)],
-      spacing: { after: space },
+      alignment: bodyAlign,
+      spacing: { after: space, line },
     });
-  const centered =
-    template.layout === "center" ? AlignmentType.CENTER : undefined;
   const heading = (
     label: string,
     override?: import("@job-bid/shared").ResumePaint,
@@ -68,23 +130,42 @@ export async function makeResumeDocx(
     new Paragraph({
       heading: HeadingLevel.HEADING_1,
       keepNext: true,
-      spacing: { before: space * 2, after: space },
+      alignment: titles?.align ? align[titles.align] : undefined,
+      spacing: {
+        before:
+          page?.sectionGap === undefined ? space * 2 : page.sectionGap * 15,
+        after: titles?.gap === undefined ? space : titles.gap * 15,
+      },
       shading: shading("heading_background", override),
-      children: [text(label, "heading_text", 26, true)],
-      border: color("divider")
-        ? {
-            bottom: {
-              style: BorderStyle.SINGLE,
-              color: color("divider"),
-              size: 5,
-            },
-          }
-        : undefined,
+      children: [
+        text(
+          resumeTitleText(label, titles),
+          "heading_text",
+          titles?.size === undefined ? 26 : Math.round(titles.size * 2),
+          titles?.weight !== "normal",
+          headingFont,
+        ),
+      ],
+      border:
+        titles?.rule === "none"
+          ? undefined
+          : color("divider") || titles?.rule
+            ? {
+                bottom: {
+                  style:
+                    titles?.rule === "dashed"
+                      ? BorderStyle.DASHED
+                      : BorderStyle.SINGLE,
+                  color: color("divider") ?? "DCE5EC",
+                  size: 5,
+                },
+              }
+            : undefined,
     });
   const body = [
     new Paragraph({
       heading: HeadingLevel.TITLE,
-      alignment: centered,
+      alignment: headerAlign,
       shading: shading("header_background"),
       children: [text(resume.name, "name_text", 52, true)],
       keepNext: true,
@@ -93,7 +174,7 @@ export async function makeResumeDocx(
   if (resume.headline)
     body.push(
       new Paragraph({
-        alignment: centered,
+        alignment: headerAlign,
         shading: shading("header_background"),
         children: [text(resume.headline, "headline_text", 26)],
       }),
@@ -104,7 +185,7 @@ export async function makeResumeDocx(
   if (contact || resume.link)
     body.push(
       new Paragraph({
-        alignment: centered,
+        alignment: headerAlign,
         shading: shading("contact_background") ?? shading("header_background"),
         spacing: { after: space },
         children: [
@@ -126,6 +207,14 @@ export async function makeResumeDocx(
         ],
       }),
     );
+  const masthead = body.splice(0);
+  const sidebar: Paragraph[] = [];
+  const side =
+    page?.layout === "sidebar-left"
+      ? "left"
+      : page?.layout === "sidebar-right"
+        ? "right"
+        : null;
   if (resume.summary)
     body.push(heading("Professional Summary"), paragraph(resume.summary));
   const sections = resume.sections.filter(
@@ -140,11 +229,17 @@ export async function makeResumeDocx(
       (a, b) => Number(b.kind === "skills") - Number(a.kind === "skills"),
     );
   for (const section of sections) {
+    const lane =
+      side && (section.kind === "skills" || section.kind === "certifications")
+        ? sidebar
+        : body;
     const sectionPaint = format.sectionColors?.[sectionColorKey(section)];
-    body.push(heading(section.title, sectionPaint?.heading));
+    lane.push(heading(section.title, sectionPaint?.heading));
     if (section.kind === "skills") {
-      body.push(
+      lane.push(
         new Paragraph({
+          alignment: bodyAlign,
+          spacing: { line },
           shading: shading("skills_background", sectionPaint?.background),
           children: [
             text(
@@ -175,9 +270,16 @@ export async function makeResumeDocx(
             : "section_background",
         sectionPaint?.background,
       );
-      body.push(
+      lane.push(
         new Paragraph({
           heading: HeadingLevel.HEADING_2,
+          alignment: bodyAlign,
+          spacing: {
+            line,
+            ...(page?.entryGap === undefined
+              ? {}
+              : { before: page.entryGap * 15 }),
+          },
           keepNext: !!(item.subtitle || item.highlights.length),
           shading: fill,
           children: [
@@ -196,8 +298,10 @@ export async function makeResumeDocx(
         }),
       );
       if (item.subtitle || item.location)
-        body.push(
+        lane.push(
           new Paragraph({
+            alignment: bodyAlign,
+            spacing: { line },
             shading: fill,
             children: [
               text(
@@ -207,15 +311,89 @@ export async function makeResumeDocx(
             ],
           }),
         );
-      for (const line of item.highlights)
-        body.push(
+      listInstance++;
+      for (const highlight of item.highlights)
+        lane.push(
           new Paragraph({
-            bullet: { level: 0 },
+            ...(bulletStyle === "none"
+              ? { indent: { left: (bullets?.indent ?? 0) * 15 } }
+              : {
+                  numbering: {
+                    reference: "resume-highlights",
+                    level: 0,
+                    instance: listInstance,
+                  },
+                }),
+            alignment: bodyAlign,
+            spacing: {
+              line,
+              after: bullets?.gap === undefined ? undefined : bullets.gap * 15,
+            },
             shading: fill,
-            children: [text(line)],
+            children: [text(highlight)],
           }),
         );
     }
+  }
+  const content: (Paragraph | Table)[] = [...masthead, ...body];
+  if (side && sidebar.length) {
+    const fullWidth =
+      twips(page?.orientation === "landscape" ? paper.height : paper.width) -
+      margin.left -
+      margin.right;
+    const gap = (page?.columnGap ?? 24) * 15;
+    const sidebarWidth = Math.round(
+      ((fullWidth - gap) * (page?.sidebarWidth ?? 30)) / 100,
+    );
+    const mainWidth = fullWidth - gap - sidebarWidth;
+    const widths =
+      side === "left"
+        ? [sidebarWidth, gap, mainWidth]
+        : [mainWidth, gap, sidebarWidth];
+    const noBorder = { style: BorderStyle.NONE };
+    const cell = (
+      width: number,
+      children: Paragraph[],
+      fill?: ReturnType<typeof shading>,
+    ) =>
+      new TableCell({
+        width: { size: width, type: WidthType.DXA },
+        children: children.length ? children : [new Paragraph("")],
+        shading: fill,
+      });
+    const sidebarCell = cell(
+      sidebarWidth,
+      sidebar,
+      shading(side === "left" ? "left_sidebar" : "right_sidebar"),
+    );
+    const mainCell = cell(mainWidth, body);
+    const spacer = cell(gap, []);
+    content.splice(
+      masthead.length,
+      body.length,
+      new Table({
+        layout: TableLayoutType.FIXED,
+        width: { size: fullWidth, type: WidthType.DXA },
+        columnWidths: widths,
+        margins: { top: 0, left: 0, right: 0, bottom: 0 },
+        borders: {
+          top: noBorder,
+          bottom: noBorder,
+          left: noBorder,
+          right: noBorder,
+          insideHorizontal: noBorder,
+          insideVertical: noBorder,
+        },
+        rows: [
+          new TableRow({
+            children:
+              side === "left"
+                ? [sidebarCell, spacer, mainCell]
+                : [mainCell, spacer, sidebarCell],
+          }),
+        ],
+      }),
+    );
   }
   const pageBorder =
     color("page_border") && format.border.width
@@ -231,7 +409,36 @@ export async function makeResumeDocx(
           space: 14,
         }
       : undefined;
+  const indent =
+    (bulletStyle === "numbered"
+      ? Math.max(25, bullets?.indent ?? 13)
+      : (bullets?.indent ?? 13)) * 15;
   const doc = new Document({
+    ...(bulletStyle !== "none" && {
+      numbering: {
+        config: [
+          {
+            reference: "resume-highlights",
+            levels: [
+              {
+                level: 0,
+                start: 1,
+                format:
+                  bulletStyle === "numbered"
+                    ? LevelFormat.DECIMAL
+                    : LevelFormat.BULLET,
+                text: resumeBulletSymbols[bulletStyle],
+                alignment: AlignmentType.START,
+                style: {
+                  run: { font, color: color("bullet_text") },
+                  paragraph: { indent: { left: indent, hanging: indent } },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    }),
     background: color("page_background")
       ? { color: color("page_background")! }
       : undefined,
@@ -239,8 +446,15 @@ export async function makeResumeDocx(
       {
         properties: {
           page: {
-            size: { width: 11906, height: 16838 },
-            margin: { top: 800, bottom: 800, left: 850, right: 850 },
+            size: {
+              width: twips(paper.width),
+              height: twips(paper.height),
+              orientation:
+                page?.orientation === "landscape"
+                  ? PageOrientation.LANDSCAPE
+                  : PageOrientation.PORTRAIT,
+            },
+            margin,
             ...(pageBorder && {
               borders: {
                 pageBorderTop: pageBorder,
@@ -256,6 +470,7 @@ export async function makeResumeDocx(
               default: new Footer({
                 children: [
                   new Paragraph({
+                    alignment: footerAlign,
                     shading: shading("footer_background"),
                     children: [text(format.footer, "footer_text", 18)],
                   }),
@@ -263,7 +478,7 @@ export async function makeResumeDocx(
               }),
             }
           : undefined,
-        children: body,
+        children: content,
       },
     ],
   });
@@ -278,10 +493,17 @@ export function downloadResume(blob: Blob, name: string) {
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-export function printResume(source: HTMLElement) {
+export function printResume(
+  source: HTMLElement,
+  page?: ResumeFormatting["page"],
+) {
   const printable = document.createElement("div");
   printable.className = "rg-print";
-  printable.append(...paginateResume(source));
+  const paper = resumePageDimensions(page);
+  const sizing = document.createElement("style");
+  sizing.textContent =
+    "@page { size: " + paper.width + "mm " + paper.height + "mm; margin: 0; }";
+  printable.append(sizing, ...paginateResume(source));
   document.body.appendChild(printable);
   function clear() {
     printable.remove();

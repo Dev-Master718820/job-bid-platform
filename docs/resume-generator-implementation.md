@@ -26,3 +26,9 @@ For browser PDF, DOCX fallbacks, and the underlying ATS evaluation, see [impleme
 ## Verification
 
 Lint, TypeScript checks, the production build, 70 application tests, and nine Playwright workflows passed. The browser tests covered invalid JSON recovery, import confirmation, metadata and template preservation, Tailor without a job description, and saving edited job information through the real Applied bid API. The authenticated extraction endpoint also returned the employer, title, location, and description from a live public Greenhouse posting. The browser test used a controlled Tailor response. A live AI provider request still requires a configured API key and model.
+
+## Page and typography controls
+
+In **Format**, use **Page & layout** to select A4, US Letter, or Legal, portrait or landscape, and the template layout, a single column, or a left or right skills and certifications sidebar. Page margins are in millimeters. Content padding, column gaps, and section and entry spacing are in pixels. **Typography & alignment** includes system font families, body size and line height, and independent header, body, and footer alignment. **Section titles & bullets** controls title font, size, weight, case, alignment and divider, and bullet markers, indent and spacing. All controls participate in the existing formatting history and template reset.
+
+The preview and PDF use the selected paper size and column layout. DOCX applies the paper size, orientation, margins or content padding, text styles and list settings. An explicitly selected sidebar exports as an editable Word table with the chosen column width and gap. The template-default setting keeps the existing linear Word reading order. Font families use system fonts in the browser and may fall back when a font is unavailable. Existing formatting files remain compatible.

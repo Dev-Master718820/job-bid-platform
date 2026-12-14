@@ -501,3 +501,101 @@ test("keeps Tailor job details editable and carries them into the Applied bid", 
     .click();
   await expect(row).toHaveCount(0);
 });
+
+test("formats a resume and uses the selected layout and paper size in exports", async ({
+  page,
+}, testInfo) => {
+  await openResumeGenerator(page);
+  await page.getByRole("button", { name: "Sample", exact: true }).click();
+  await page.getByRole("button", { name: "Format", exact: true }).click();
+  const preview = page.getByRole("region", { name: "Resume preview" });
+  const document = preview.locator(".rg-doc");
+  await page
+    .getByRole("combobox", { name: "Paper size", exact: true })
+    .selectOption("Letter");
+  await page
+    .getByRole("combobox", { name: "Orientation", exact: true })
+    .selectOption("landscape");
+  await page
+    .getByRole("combobox", { name: "Column layout", exact: true })
+    .selectOption("sidebar-left");
+  await page.getByLabel("Left margin", { exact: true }).fill("12");
+  await page.getByLabel("Top padding", { exact: true }).fill("34");
+  await expect(
+    preview.getByText("Letter landscape", { exact: false }),
+  ).toBeVisible();
+  await expect(document).toHaveAttribute("data-columns", "left");
+  await expect(
+    document.locator(".rg-doc-side").getByText("TypeScript", { exact: true }),
+  ).toBeVisible();
+  await expect(document).toHaveCSS("padding-left", /^45\.3/);
+  await expect(document.locator(".rg-doc-content")).toHaveCSS(
+    "padding-top",
+    "34px",
+  );
+
+  await page.getByText("Typography & alignment", { exact: true }).click();
+  await page
+    .getByRole("combobox", { name: "Font family", exact: true })
+    .selectOption("verdana");
+  await page
+    .getByRole("combobox", { name: "Header alignment", exact: true })
+    .selectOption("center");
+  await page
+    .getByRole("combobox", { name: "Body alignment", exact: true })
+    .selectOption("right");
+  await expect(document).toHaveCSS("font-family", /Verdana/);
+  await expect(document.locator(".rg-doc-header")).toHaveCSS(
+    "text-align",
+    "center",
+  );
+  await expect(document.locator(".rg-doc-content")).toHaveCSS(
+    "text-align",
+    "right",
+  );
+
+  await page.getByText("Section titles & bullets", { exact: true }).click();
+  await page
+    .getByRole("combobox", { name: "Section title case", exact: true })
+    .selectOption("uppercase");
+  await page
+    .getByRole("combobox", { name: "Section title divider", exact: true })
+    .selectOption("dashed");
+  await page
+    .getByRole("combobox", { name: "Bullet style", exact: true })
+    .selectOption("dash");
+  await expect(document.locator(".rg-doc-section h2").first()).toHaveCSS(
+    "text-transform",
+    "uppercase",
+  );
+  await expect(document.locator(".rg-doc-section h2").first()).toHaveCSS(
+    "border-bottom-style",
+    "dashed",
+  );
+  await expect(document.locator(".rg-doc-bullet").first()).toHaveText("–");
+
+  const ready = page.waitForEvent("download");
+  await page.getByRole("button", { name: "DOCX", exact: true }).click();
+  const docx = await ready;
+  await docx.saveAs(testInfo.outputPath("formatted-resume.docx"));
+  expect(
+    readFileSync((await docx.path())!)
+      .subarray(0, 2)
+      .toString(),
+  ).toBe("PK");
+
+  await page.evaluate(() => {
+    window.print = () => {};
+  });
+  await page.getByRole("button", { name: "PDF", exact: true }).click();
+  await expect(page.locator(".rg-print .rg-doc-page")).toHaveCount(1);
+  await page.emulateMedia({ media: "print" });
+  const pdf = await page.pdf({
+    path: testInfo.outputPath("formatted-resume.pdf"),
+    printBackground: true,
+    preferCSSPageSize: true,
+  });
+  expect(pdf.toString("latin1")).toMatch(
+    /\/MediaBox\s*\[0\s+0\s+792(?:\.\d+)?\s+612(?:\.\d+)?\]/,
+  );
+});

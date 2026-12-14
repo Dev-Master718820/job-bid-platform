@@ -1,4 +1,4 @@
-import { templateById } from "@job-bid/shared";
+import { resumeColumns, templateById } from "@job-bid/shared";
 import type {
   AtsCategory,
   AtsKeyword,
@@ -252,6 +252,10 @@ export function analyzeResume(
       ),
   ).length;
   const template = templateById(formatting.template);
+  const atsPreview =
+    formatting.page?.layout && formatting.page.layout !== "template"
+      ? resumeColumns(template.layout, formatting.page) === "single"
+      : template.ats;
   const checks = [
     !!(resume.email || resume.phone),
     !!resume.summary,
@@ -342,9 +346,9 @@ export function analyzeResume(
       "Use standard section headings and add any missing contact details or dates.",
     ),
     formatting: category(
-      (template.ats ? 100 : 72) - (headings ? 0 : 12),
+      (atsPreview ? 100 : 72) - (headings ? 0 : 12),
       5,
-      template.ats
+      atsPreview
         ? "The template uses selectable text and a linear reading order."
         : "A multi-column design can affect text reading order in some ATS software.",
       "Use Classic ATS if the employer asks for a simple single-column document.",
@@ -393,7 +397,7 @@ export function analyzeResume(
       section: "skills",
       text: `Your profile supports ${keyword.term}. Where relevant, describe how you used it.`,
     });
-  if (!template.ats)
+  if (!atsPreview)
     recommendations.push({
       section: "format",
       text: "Choose a single-column template when an employer requests strict ATS compatibility.",
@@ -416,7 +420,7 @@ export function analyzeResume(
         : [
             "Select a profile to verify the qualifications described in the resume.",
           ]),
-      ...(!template.ats
+      ...(!atsPreview
         ? ["Multi-column reading order varies by ATS and document export."]
         : []),
       "This estimate is based on the visible text and template structure. Employers and ATS software can evaluate the same document differently.",

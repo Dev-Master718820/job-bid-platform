@@ -65,3 +65,5 @@ export type ApiFailure = {
 export * from "./resume-generator.js";
 
 export { importResumeContent, sampleResumeJson } from "./resume-json.js";
+
+export * from "./resume-layout.js";

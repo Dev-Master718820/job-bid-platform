@@ -1,4 +1,11 @@
 import { z } from "zod";
+import {
+  resumeFontSchema,
+  resumePageSchema,
+  resumeTypographySchema,
+  resumeSectionTitleSchema,
+  resumeBulletsSchema,
+} from "./resume-layout.js";
 import type { Profile } from "./index.js";
 
 const line = z.string().trim().max(400);
@@ -351,7 +358,7 @@ export const resumeFormattingSchema = z.strictObject({
   schema_version: z.literal(2),
   template: z.enum(ids),
   colors: z.partialRecord(z.enum(resumeColorKeys), paintSchema),
-  font: z.enum(["sans", "serif", "mono"]),
+  font: resumeFontSchema,
   density: z.enum(["compact", "standard", "airy"]),
   decorations: z.boolean(),
   photoPlaceholder: z.boolean(),
@@ -361,6 +368,10 @@ export const resumeFormattingSchema = z.strictObject({
     radius: z.number().min(0).max(30),
   }),
   footer: z.string().max(160),
+  page: resumePageSchema.optional(),
+  typography: resumeTypographySchema.optional(),
+  sectionTitles: resumeSectionTitleSchema.optional(),
+  bullets: resumeBulletsSchema.optional(),
   sectionColors: z
     .record(
       z.string().max(430),

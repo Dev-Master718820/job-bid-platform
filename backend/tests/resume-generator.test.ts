@@ -5,6 +5,8 @@ import {
   migrateResumeFormatting,
   paintSchema,
   resumeTemplateCatalog,
+  resumeFormattingSchema,
+  resumePageDimensions,
   resumeFromProfile,
 } from "@job-bid/shared";
 import type { Profile, ResumeRequest } from "@job-bid/shared";
@@ -389,5 +391,51 @@ describe("resume JSON exchange", () => {
         profile,
       ).quality_only,
     ).toBe(true);
+  });
+});
+
+describe("resume layout formatting", () => {
+  it("retains older formats and validates optional page settings", () => {
+    const old = defaultResumeFormatting("classic");
+    expect(migrateResumeFormatting(old)).toEqual(old);
+    const custom = resumeFormattingSchema.parse({
+      ...old,
+      font: "verdana",
+      page: {
+        size: "Letter",
+        orientation: "landscape",
+        layout: "sidebar-left",
+        margin: { left: 12 },
+        padding: { top: 34 },
+      },
+      typography: { bodyAlign: "right" },
+      sectionTitles: { rule: "dashed", case: "uppercase" },
+      bullets: { style: "dash", indent: 24 },
+    });
+    expect(resumePageDimensions(custom.page)).toEqual({
+      width: 279.4,
+      height: 215.9,
+    });
+    expect(migrateResumeFormatting(custom)).toEqual(custom);
+    expect(
+      resumeFormattingSchema.safeParse({
+        ...custom,
+        page: { margin: { left: 55 } },
+      }).success,
+    ).toBe(false);
+  });
+  it("evaluates the selected column layout when estimating ATS formatting", () => {
+    const formatting = defaultResumeFormatting("classic");
+    const baseline = analyzeResume({ ...input, formatting }, profile);
+    const withSidebar = analyzeResume(
+      {
+        ...input,
+        formatting: { ...formatting, page: { layout: "sidebar-left" } },
+      },
+      profile,
+    );
+    expect(withSidebar.categories.formatting.score).toBeLessThan(
+      baseline.categories.formatting.score!,
+    );
   });
 });

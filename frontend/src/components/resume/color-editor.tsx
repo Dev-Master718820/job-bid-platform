@@ -1,3 +1,4 @@
+import { LayoutEditor } from "./layout-editor";
 import { useState } from "react";
 import type {
   ResumeColorKey,
@@ -327,6 +328,7 @@ export function ColorEditor({
           <RotateCcw size={15} /> Reset template
         </Button>
       </div>
+      <LayoutEditor format={format} change={change} />
       <fieldset className="rg-group">
         <legend>Color editor</legend>
         {sections.length > 0 && (
@@ -660,42 +662,8 @@ export function ColorEditor({
         {notice && <small role="status">{notice}</small>}
       </fieldset>
       <fieldset className="rg-group">
-        <legend>Typography and details</legend>
+        <legend>Border, footer &amp; decorations</legend>
         <div className="rg-form-grid">
-          <label className="rg-field">
-            Font
-            <select
-              className="ui-select"
-              value={format.font}
-              onChange={(e) =>
-                change({
-                  ...format,
-                  font: e.target.value as ResumeFormatting["font"],
-                })
-              }
-            >
-              <option value="sans">Sans serif</option>
-              <option value="serif">Serif</option>
-              <option value="mono">Monospace</option>
-            </select>
-          </label>
-          <label className="rg-field">
-            Spacing
-            <select
-              className="ui-select"
-              value={format.density}
-              onChange={(e) =>
-                change({
-                  ...format,
-                  density: e.target.value as ResumeFormatting["density"],
-                })
-              }
-            >
-              <option value="compact">Compact</option>
-              <option value="standard">Standard</option>
-              <option value="airy">Airy</option>
-            </select>
-          </label>
           <label className="rg-field">
             Border width
             <input
