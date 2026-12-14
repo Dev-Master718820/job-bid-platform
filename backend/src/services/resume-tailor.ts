@@ -68,6 +68,80 @@ const outputSchema = z.strictObject({
   }),
 });
 type ModelOutput = z.infer<typeof outputSchema>;
+type ModelResume = ModelOutput["resume"];
+type ModelItem = ModelResume["sections"][number]["items"][number];
+
+// The provider still receives the strict schema. Locally, ancillary metadata
+// and omitted optional text should not invalidate an otherwise usable draft.
+const optionalText = z
+  .string()
+  .nullish()
+  .transform((value) => value ?? "");
+const modelSection = outputSchema.shape.resume.shape.sections.element;
+const modelItem = modelSection.shape.items.element;
+const illustrativeOutput = outputSchema.shape.resume.extend({
+  name: optionalText,
+  headline: optionalText,
+  email: optionalText,
+  phone: optionalText,
+  location: optionalText,
+  link: optionalText,
+  summary: optionalText,
+  sections: z.array(
+    modelSection.extend({
+      items: z.array(
+        modelItem.extend({
+          subtitle: optionalText,
+          location: optionalText,
+          from: optionalText,
+          to: optionalText,
+          highlights: z
+            .array(text)
+            .nullish()
+            .transform((value) => value ?? []),
+          evidence: z
+            .array(text)
+            .nullish()
+            .transform((value) => value ?? []),
+        }),
+      ),
+    }),
+  ),
+});
+const modelEnvelope = z.object({
+  resume: z.unknown(),
+  warnings: z.unknown().optional(),
+  checks: z.unknown().optional(),
+});
+const emptyChecks: ModelOutput["checks"] = {
+  summary_sentences: null,
+  summary_words: null,
+  experience_bullets: null,
+  role_bullet_counts: [],
+  section_order: [],
+  excluded_sections: [],
+  omit_metrics: false,
+  max_pages: null,
+};
+
+function readModelOutput(content: string, illustrative: boolean): ModelOutput {
+  const envelope = modelEnvelope.parse(JSON.parse(content));
+  const checks = outputSchema.shape.checks.safeParse(envelope.checks);
+  const warnings = Array.isArray(envelope.warnings)
+    ? envelope.warnings.filter(
+        (value): value is string => typeof value === "string",
+      )
+    : [];
+  return {
+    resume: (illustrative
+      ? illustrativeOutput
+      : outputSchema.shape.resume
+    ).parse(envelope.resume),
+    checks: checks.success ? checks.data : emptyChecks,
+    warnings,
+  };
+}
+
 const responseFormat = {
   type: "json_schema",
   name: "generated_resume",
@@ -102,6 +176,162 @@ function employmentEvidence(row: Profile["experience"][number] | undefined) {
     ...(row?.technologies ?? []),
     ...(row?.projects ?? []),
   ].filter((value): value is string => !!value);
+}
+
+const educationSubtitle = (entry: Profile["education"][number]) =>
+  [entry.school, entry.field].filter(Boolean).join(" · ");
+
+function supportedEducation(
+  item: ModelItem,
+  profile: Profile,
+  userPrompt: string,
+) {
+  return (
+    profile.education.some(
+      (entry) =>
+        same(item.title, entry.degree) &&
+        same(item.subtitle, educationSubtitle(entry)) &&
+        same(item.location, entry.location) &&
+        item.from === entry.from &&
+        item.to === (entry.to ?? ""),
+    ) ||
+    [item.title, item.subtitle, item.from].every((value) =>
+      normalizedIncludes(userPrompt, value),
+    )
+  );
+}
+
+function supportedCertification(
+  item: ModelItem,
+  profile: Profile,
+  userPrompt: string,
+) {
+  return (
+    profile.certification.some(
+      (entry) =>
+        same(item.title, entry.certification_name) &&
+        item.from === entry.issued_date.slice(0, 7),
+    ) ||
+    [item.title, item.from].every((value) =>
+      normalizedIncludes(userPrompt, value),
+    )
+  );
+}
+
+function normalizeMonth(value: string) {
+  return /^(\d{4}-(?:0[1-9]|1[0-2]))(?:-\d{2})?$/.exec(value.trim())?.[1] ?? "";
+}
+
+function repairIllustrativeResume(
+  draft: ModelResume,
+  profile: Profile,
+  prompt: string,
+) {
+  const warnings = new Set<string>();
+  const sections = draft.sections.flatMap((section) => {
+    const items = section.items.flatMap((source) => {
+      const from = normalizeMonth(source.from);
+      const end = normalizeMonth(source.to);
+      const item = {
+        ...source,
+        from,
+        to: from && end < from ? "" : end,
+        highlights: source.highlights
+          .map((bullet) => bullet.trim())
+          .filter(Boolean),
+      };
+      if (section.kind === "education") {
+        const matches = profile.education.filter(
+          (entry) =>
+            same(item.title, entry.degree) &&
+            (same(item.subtitle, educationSubtitle(entry)) ||
+              normalizedIncludes(item.subtitle, entry.school)),
+        );
+        const row = matches.length === 1 ? matches[0] : undefined;
+        if (row)
+          return [
+            {
+              ...item,
+              subtitle: educationSubtitle(row),
+              location: row.location,
+              from: row.from,
+              to: row.to ?? "",
+            },
+          ];
+        if (!supportedEducation(item, profile, prompt)) {
+          warnings.add(
+            "An education entry was omitted because it had no matching details in the profile or prompt.",
+          );
+          return [];
+        }
+      }
+      if (section.kind === "certifications") {
+        const matches = profile.certification.filter((entry) =>
+          same(item.title, entry.certification_name),
+        );
+        if (matches.length === 1)
+          return [
+            { ...item, from: matches[0].issued_date.slice(0, 7), to: "" },
+          ];
+        if (!supportedCertification(item, profile, prompt)) {
+          warnings.add(
+            "A certification was omitted because it had no matching details in the profile or prompt.",
+          );
+          return [];
+        }
+      }
+      if (
+        (source.from.trim() && !item.from) ||
+        (source.to.trim() &&
+          !item.to &&
+          !/^(present|current|ongoing)$/i.test(source.to.trim()))
+      )
+        warnings.add(
+          "A date that could not be read as a valid month was left blank.",
+        );
+      return [item];
+    });
+    if (section.items.length && !items.length) return [];
+    return [
+      {
+        ...section,
+        title:
+          section.title.trim() ||
+          {
+            experience: "Experience",
+            education: "Education",
+            skills: "Skills",
+            certifications: "Certifications",
+            custom: "Additional information",
+          }[section.kind],
+        items,
+      },
+    ];
+  });
+  const { email, phone, location, link } = resumeDocumentSchema.shape;
+  const contact = (
+    field: z.ZodType<string>,
+    requested: string,
+    saved: string | null,
+  ) => {
+    if (!requested.trim() || !saved) return "";
+    const parsed = field.safeParse(saved);
+    return parsed.success ? parsed.data : "";
+  };
+  return {
+    resume: {
+      ...draft,
+      name: profile.name,
+      email: contact(email, draft.email, profile.email_address),
+      phone: contact(phone, draft.phone, profile.phone_number),
+      location: contact(location, draft.location, profile.address),
+      link: normalizedIncludes(prompt, draft.link)
+        ? contact(link, draft.link, draft.link)
+        : "",
+      sections,
+    },
+    warnings: [...warnings],
+  };
 }
 
 function validateFacts(
@@ -191,42 +421,18 @@ function validateFacts(
             "Each experience bullet needs evidence from the same role or an explicit user statement naming its employer. Omit any unsupported metrics or bullets.",
           );
         }
-      } else if (section.kind === "education") {
-        const verified = profile.education.some(
-          (entry) =>
-            same(item.title, entry.degree) &&
-            same(
-              item.subtitle,
-              [entry.school, entry.field].filter(Boolean).join(" · "),
-            ) &&
-            same(item.location, entry.location) &&
-            item.from === entry.from &&
-            item.to === (entry.to ?? ""),
+      } else if (
+        section.kind === "education" &&
+        !supportedEducation(item, profile, userPrompt)
+      ) {
+        issues.push(
+          "Use verified education and preserve the original degree, school, field, and dates.",
         );
-        if (
-          !verified &&
-          ![item.title, item.subtitle, item.from].every((value) =>
-            normalizedIncludes(userPrompt, value),
-          )
-        ) {
-          issues.push(
-            "Use verified education and preserve the original degree, school, field, and dates.",
-          );
-        }
-      } else if (section.kind === "certifications") {
-        const verified = profile.certification.some(
-          (entry) =>
-            same(item.title, entry.certification_name) &&
-            item.from === entry.issued_date.slice(0, 7),
-        );
-        if (
-          !verified &&
-          ![item.title, item.from].every((value) =>
-            normalizedIncludes(userPrompt, value),
-          )
-        ) {
-          issues.push("Preserve verified certification names and issue dates.");
-        }
+      } else if (
+        section.kind === "certifications" &&
+        !supportedCertification(item, profile, userPrompt)
+      ) {
+        issues.push("Preserve verified certification names and issue dates.");
       } else if (
         section.kind === "skills" &&
         !illustrative &&
@@ -468,6 +674,7 @@ export async function tailorResume(
   // The deadline covers model access verification and at most two generation calls.
   const signal = AbortSignal.timeout(100_000);
   let correction: string[] = [];
+  let failureReason = "The model returned an unreadable resume.";
   let validatedDraft: ResumeGenerationResult | undefined;
   try {
     await client.models.retrieve(config.model, { timeout: 10_000, signal });
@@ -548,56 +755,54 @@ export async function tailorResume(
           "TAILOR_DECLINED",
           "The AI model declined this input. Try revising the generation prompt or job description.",
         );
-      let output: ModelOutput | undefined;
+      let output: ModelOutput;
       try {
-        output = outputSchema.parse(JSON.parse(response.output_text));
+        output = readModelOutput(response.output_text, illustrative);
       } catch {
-        /* The bounded correction below keeps the original inputs. */
-      }
-      if (!output) {
+        failureReason = "The model returned an unreadable resume.";
         correction = [
           "Return a complete JSON object conforming to the supplied schema.",
         ];
         continue;
       }
-      const modelResume = output.resume;
-      const candidate = illustrative
-        ? {
-            ...modelResume,
-            name: profile.name,
-            email: modelResume.email.trim()
-              ? (profile.email_address ?? "")
-              : "",
-            phone: modelResume.phone.trim() ? (profile.phone_number ?? "") : "",
-            location:
-              modelResume.location.trim() &&
-              (profile.address?.length ?? 0) <= 400
-                ? (profile.address ?? "")
-                : "",
-            link:
-              normalizedIncludes(prompt, modelResume.link) &&
-              resumeDocumentSchema.shape.link.safeParse(modelResume.link)
-                .success
-                ? modelResume.link
-                : "",
-          }
-        : modelResume;
+      const recovered = illustrative
+        ? repairIllustrativeResume(output.resume, profile, prompt)
+        : { resume: output.resume, warnings: [] };
+      const candidate = recovered.resume;
       const facts = validateFacts(candidate, profile, prompt, illustrative);
       const parsed = resumeDocumentSchema.safeParse({
         ...candidate,
         ...(illustrative && { draft_mode: "illustrative" }),
-        sections: output.resume.sections.map((section) => ({
+        sections: candidate.sections.map((section) => ({
           ...section,
           items: section.items.map(({ evidence: _evidence, ...item }) => item),
         })),
       });
-      if (!parsed.success || facts.issues.length) {
-        correction = parsed.success
-          ? facts.issues
-          : [
-              "Return valid dates, contact fields, and content within the document limits.",
-              ...facts.issues,
-            ];
+      if (!parsed.success) {
+        const fields = parsed.error.issues
+          .slice(0, 4)
+          .map(({ path }) => path.join("."));
+        failureReason = `The model returned invalid resume fields (${fields.join(", ")}).`;
+        correction = [
+          `Correct these resume fields: ${fields.join(", ")}.`,
+          ...facts.issues,
+        ];
+        continue;
+      }
+      if (facts.issues.length) {
+        failureReason = facts.issues[0];
+        correction = facts.issues;
+        continue;
+      }
+      if (
+        !parsed.data.headline &&
+        !parsed.data.summary &&
+        !parsed.data.sections.some(({ items }) => items.length)
+      ) {
+        failureReason = "The model returned an empty resume.";
+        correction = [
+          "Return a substantive resume with the content requested by the user.",
+        ];
         continue;
       }
       const compliance = checkCompliance(
@@ -610,6 +815,7 @@ export async function tailorResume(
         warnings: [
           ...new Set([
             ...output.warnings.filter((warning) => warning.trim()),
+            ...recovered.warnings,
             ...facts.warnings,
             ...compliance,
           ]),
@@ -631,7 +837,7 @@ export async function tailorResume(
     throw new HttpError(
       502,
       "TAILOR_INVALID",
-      "The AI output could not be validated. Your previous draft is still available. Try refining your prompt or adding source details.",
+      `${failureReason} Your previous draft is still available.`,
     );
   } catch (error) {
     if (signal.aborted)

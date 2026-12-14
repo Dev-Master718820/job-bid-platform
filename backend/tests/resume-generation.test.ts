@@ -520,6 +520,112 @@ describe("prompt-driven resume generation", () => {
     );
   });
 
+  it("salvages illustrative work when dates, credentials, and metadata need cleanup", async () => {
+    const draft = generated(
+      ["Built Kafka pipelines for order events."],
+      "Backend engineer specializing in event pipelines.",
+    );
+    const employment = draft.resume.sections[1].items[0];
+    employment.from = "2022-04-01";
+    employment.to = "Present";
+    const education = {
+      school: "Pine College",
+      degree: "BS",
+      field: "Computer Science",
+      location: "",
+      from: "2015-09",
+      to: "2019-06",
+    };
+    draft.resume.sections.push(
+      {
+        kind: "education",
+        title: "Education",
+        items: [
+          {
+            ...emptyItem,
+            title: "BS",
+            subtitle: "Pine College — Computer Science",
+          },
+        ],
+      },
+      {
+        kind: "certifications",
+        title: "Certifications",
+        items: [{ ...emptyItem, title: "Unsupported Cloud Certificate" }],
+      },
+    );
+    const resumeWithMissingFields = {
+      ...draft.resume,
+      sections: draft.resume.sections.map((section) => ({
+        ...section,
+        items: section.items.map(({ evidence: _evidence, ...item }) => item),
+      })),
+    };
+    const calls = mockProvider(
+      Response.json({
+        object: "response",
+        status: "completed",
+        output: [
+          {
+            type: "message",
+            content: [
+              {
+                type: "output_text",
+                text: JSON.stringify({ resume: resumeWithMissingFields }),
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    const result = await tailorResume(
+      {
+        custom_prompt: "Draft a backend resume.",
+        draft_mode: "illustrative",
+      },
+      { ...profile, education: [education] },
+      choices,
+    );
+
+    expect(calls).toHaveLength(1);
+    expect(
+      result.resume.sections.find(({ kind }) => kind === "experience")
+        ?.items[0],
+    ).toMatchObject({
+      from: "2022-04",
+      to: "",
+      highlights: employment.highlights,
+    });
+    expect(
+      result.resume.sections.find(({ kind }) => kind === "education")?.items[0],
+    ).toMatchObject({
+      subtitle: "Pine College · Computer Science",
+      from: "2015-09",
+      to: "2019-06",
+    });
+    expect(
+      result.resume.sections.some(({ kind }) => kind === "certifications"),
+    ).toBe(false);
+    expect(result.warnings.join(" ")).toContain("A certification was omitted");
+  });
+
+  it("returns the failed document field after both attempts", async () => {
+    const invalid = generated([], "Too long. ".repeat(400));
+    mockProvider(invalid, invalid);
+    await expect(
+      tailorResume(
+        { custom_prompt: "Write a detailed summary." },
+        profile,
+        choices,
+      ),
+    ).rejects.toMatchObject({
+      code: "TAILOR_INVALID",
+      message:
+        "The model returned invalid resume fields (summary). Your previous draft is still available.",
+    });
+  });
+
   it("rejects invented experience and facts after a bounded retry", async () => {
     const output = generated(
       ["Built Kubernetes services."],
