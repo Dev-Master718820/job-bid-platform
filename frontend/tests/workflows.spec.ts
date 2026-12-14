@@ -67,6 +67,16 @@ test("creates, searches, previews, edits and deletes a profile with dynamic entr
   await dialog.getByLabel("Company").fill("Test Company");
   await dialog.getByLabel("Position").fill("Engineer");
   await dialog.getByLabel("From", { exact: true }).fill("2024-01");
+  await dialog
+    .getByText("Responsibilities, projects, and technologies", { exact: true })
+    .click();
+  await dialog.getByLabel("Role description").fill("Improved data ingestion.");
+  await dialog
+    .getByRole("textbox", { name: "Responsibilities", exact: true })
+    .fill("Built event pipelines.\nMaintained reporting APIs.");
+  await dialog
+    .getByRole("textbox", { name: "Technologies", exact: true })
+    .fill("Kafka\nPostgreSQL");
   await dialog.getByRole("button", { name: "Add education" }).click();
   await dialog.getByLabel("School").fill("Example University");
   await dialog.getByLabel("Degree").fill("Bachelor");
@@ -91,6 +101,18 @@ test("creates, searches, previews, edits and deletes a profile with dynamic entr
   await row.click();
   await expect(row).toHaveAttribute("aria-selected", "true");
   await row.getByRole("button", { name: `Edit ${name}` }).click();
+  await dialog
+    .getByText("Responsibilities, projects, and technologies", { exact: true })
+    .click();
+  await expect(dialog.getByLabel("Role description")).toHaveValue(
+    "Improved data ingestion.",
+  );
+  await expect(
+    dialog.getByRole("textbox", { name: "Responsibilities", exact: true }),
+  ).toHaveValue("Built event pipelines.\nMaintained reporting APIs.");
+  await expect(
+    dialog.getByRole("textbox", { name: "Technologies", exact: true }),
+  ).toHaveValue("Kafka\nPostgreSQL");
   await dialog.getByLabel("Address", { exact: true }).fill("Denver");
   await dialog.getByRole("button", { name: "Save profile" }).click();
   await expect(details.getByText("Denver")).toBeVisible();

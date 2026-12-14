@@ -20,6 +20,7 @@
     "express-rate-limit": "^8.2.0",
     "helmet": "^8.1.0",
     "ipaddr.js": "^1.9.1",
+    "openai": "^7.74.0",
     "pino": "^10.1.0",
     "pino-http": "^11.0.0",
     "swagger-ui-express": "^5.0.1",

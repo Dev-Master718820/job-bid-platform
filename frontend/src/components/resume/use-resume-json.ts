@@ -93,6 +93,7 @@ export function useResumeJson(
     value:
       draft?.text ??
       (resume.name.trim() ? JSON.stringify(resume, null, 2) : ""),
+    edited: draft !== null,
     issue: draft?.issue ?? null,
     pending: draft?.pending ?? false,
     blocked: !!draft && (draft.pending || !!draft.issue),

@@ -2,7 +2,7 @@ import {
   accountStatuses,
   atsResultSchema,
   jobExtractionResultSchema,
-  resumeDocumentSchema,
+  resumeGenerationResultSchema,
   jobSchema,
   profileSchema,
   roles,
@@ -24,10 +24,7 @@ export const payloadSchemas = {
     models: z.array(z.string()),
     default_model: z.string().nullable(),
   }),
-  TailoredResume: z.object({
-    resume: resumeDocumentSchema,
-    analysis: atsResultSchema,
-  }),
+  TailoredResume: resumeGenerationResultSchema,
   Account: z.object({
     id: uuid,
     name: z.string(),

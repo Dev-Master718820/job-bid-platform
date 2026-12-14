@@ -5,7 +5,7 @@ import { employmentTypes, profileSchema, workTypes } from "@job-bid/shared";
 import type { Profile } from "@job-bid/shared";
 import { Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
-import { useFieldArray, useForm, useWatch } from "react-hook-form";
+import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
 import type { z } from "zod";
 import { readable } from "@/components/common/actions";
 import { Button, DialogFrame, Field, Input } from "@/components/ui/primitives";
@@ -25,6 +25,12 @@ const experienceKeys = [
   ["company", "Company"],
   ["position", "Position"],
   ["location", "Location"],
+] as const;
+const experienceDetails = [
+  ["responsibilities", "Responsibilities"],
+  ["achievements", "Achievements"],
+  ["technologies", "Technologies"],
+  ["projects", "Projects"],
 ] as const;
 const educationKeys = [
   ["school", "School"],
@@ -221,6 +227,59 @@ export function ProfileForm({
                   />
                 </Field>
               </div>
+              <details>
+                <summary>Responsibilities, projects, and technologies</summary>
+                <div className="form-stack">
+                  <Field
+                    label="Role description"
+                    error={errors.experience?.[index]?.description?.message}
+                  >
+                    <textarea
+                      className="ui-textarea"
+                      rows={3}
+                      {...register(`experience.${index}.description`)}
+                    />
+                  </Field>
+                  {experienceDetails.map(([key, label]) => {
+                    const path = `experience.${index}.${key}` as const;
+                    return (
+                      <Field
+                        key={path}
+                        label={label}
+                        error={
+                          errors.experience?.[index]?.[key]?.message ??
+                          errors.experience?.[index]?.[key]?.find?.(Boolean)
+                            ?.message
+                        }
+                      >
+                        <Controller
+                          control={form.control}
+                          name={path}
+                          render={({ field }) => (
+                            <textarea
+                              className="ui-textarea"
+                              rows={3}
+                              placeholder="One entry per line"
+                              name={field.name}
+                              ref={field.ref}
+                              onBlur={field.onBlur}
+                              defaultValue={field.value?.join("\n")}
+                              onChange={(event) =>
+                                field.onChange(
+                                  event.target.value
+                                    .split(/\r?\n/)
+                                    .map((line) => line.trim())
+                                    .filter(Boolean),
+                                )
+                              }
+                            />
+                          )}
+                        />
+                      </Field>
+                    );
+                  })}
+                </div>
+              </details>
             </div>
           ))}
         </section>

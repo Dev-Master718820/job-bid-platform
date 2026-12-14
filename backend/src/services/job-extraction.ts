@@ -4,7 +4,11 @@ import https from "node:https";
 import { isIP } from "node:net";
 import { load } from "cheerio";
 import ipaddr from "ipaddr.js";
-import { jobExtractionResultSchema, jobSourceUrl } from "@job-bid/shared";
+import {
+  jobExtractionResultSchema,
+  jobSourceUrl,
+  resumeJobDescriptionLimit,
+} from "@job-bid/shared";
 import type { ExtractedJob } from "@job-bid/shared";
 import { HttpError } from "../utils/http.js";
 
@@ -153,6 +157,16 @@ function plainText(value: unknown, limit = 255): string | null {
       .slice(0, limit) || null
   );
 }
+function jobDescription(value: unknown) {
+  const text = plainText(value, Infinity);
+  if (text && text.length > resumeJobDescriptionLimit)
+    throw new HttpError(
+      422,
+      "JOB_DESCRIPTION_TOO_LONG",
+      "The job posting exceeds the supported description length. Paste the relevant sections manually.",
+    );
+  return text;
+}
 function asObject(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -173,7 +187,7 @@ export function extractJobPosting(
         return [];
       }
     })
-    .filter((item) => plainText(item.description, 20000));
+    .filter((item) => plainText(item.description, Infinity));
   const primary = matches[0];
   if (primary) {
     // Avoid selecting an arbitrary vacancy when the page lists several.
@@ -211,7 +225,7 @@ export function extractJobPosting(
     return jobExtractionResultSchema.parse({
       role: plainText(primary.title),
       company: plainText(organization.name ?? primary.hiringOrganization),
-      job_description: plainText(primary.description, 20000),
+      job_description: jobDescription(primary.description),
       location: plainText(location || primary.jobLocationType),
       employment_type: plainText(
         Array.isArray(primary.employmentType)
@@ -235,7 +249,7 @@ export function extractJobPosting(
     const details = board.find(".job__description");
     const role = plainText(board.find(".job__title h1").text());
     const description =
-      details.length === 1 ? plainText(details.html(), 20000) : null;
+      details.length === 1 ? jobDescription(details.html()) : null;
     if (!role || !description) return null;
     const title = $("title").text().trim();
     const prefix = "Job Application for " + role + " at ";
@@ -256,9 +270,8 @@ export function extractJobPosting(
     const field = posting.find(`[itemprop="${property}"]`).first();
     return plainText(field.attr("content") ?? field.text());
   };
-  const text = plainText(
+  const text = jobDescription(
     description.attr("content") ?? description.html(),
-    20000,
   );
   return text
     ? jobExtractionResultSchema.parse({
@@ -298,7 +311,9 @@ export async function getJobInformation(value: string): Promise<ExtractedJob> {
         }, timeout);
       }),
     ]);
-  } catch {
+  } catch (error) {
+    if (error instanceof HttpError && error.code === "JOB_DESCRIPTION_TOO_LONG")
+      throw error;
     throw new HttpError(422, "JOB_EXTRACTION_FAILED", failureMessage);
   } finally {
     clearTimeout(timer);

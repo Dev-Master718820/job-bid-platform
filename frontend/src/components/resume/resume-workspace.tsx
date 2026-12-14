@@ -8,11 +8,14 @@ import type {
   Profile,
   ResumeDocumentData,
   ResumeFormatting,
+  ResumeGenerationResult,
   Row,
 } from "@job-bid/shared";
 import {
   bidCreateSchema,
   defaultResumeFormatting,
+  defaultResumeGenerationPrompt,
+  resumeGenerationResultSchema,
   importResumeContent,
   jobSourceUrl,
   resumeGenerationRequestSchema,
@@ -117,9 +120,13 @@ export function ResumeWorkspace() {
   const [tab, setTab] = useState<Tab>("content");
   const [job, setJob] = useState(emptyJob);
   const [extractionError, setExtractionError] = useState("");
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(defaultResumeGenerationPrompt);
   const [tailorError, setTailorError] = useState("");
-  const [tailorNotice, setTailorNotice] = useState("");
+  const [generation, setGeneration] = useState<ResumeGenerationResult | null>(
+    null,
+  );
+  const latestGenerated = useRef<ResumeDocumentData | null>(null);
+  const pageGoalStatus = useRef<HTMLParagraphElement>(null);
   const [model, setModel] = useState("");
   const models = useQuery({
     queryKey: ["resume-models"],
@@ -193,6 +200,7 @@ export function ResumeWorkspace() {
     json.reset();
     setResume(next);
     setApplied(null);
+    setGeneration(null);
   }
   function loadSample() {
     if (
@@ -257,10 +265,7 @@ export function ResumeWorkspace() {
               },
         );
       },
-      () =>
-        setExtractionError(
-          "Unable to retrieve job information from this URL. Please enter the company name and job description manually.",
-        ),
+      setExtractionError,
     );
   }
   function changeFormat(value: ResumeFormatting) {
@@ -365,56 +370,78 @@ export function ResumeWorkspace() {
       loadProfile();
       return;
     }
+    if (busy.current) return;
+    const editedDraft =
+      json.edited || (resume.name.trim() && resume !== latestGenerated.current);
+    if (
+      editedDraft &&
+      !window.confirm(
+        "Replace the current draft with a newly generated resume? The existing draft stays available if generation fails.",
+      )
+    )
+      return;
     setTailorError("");
-    setTailorNotice("");
+    setGeneration(null);
     void run(
       "generate",
       async () => {
-        if (json.blocked)
-          throw Error("Correct the Resume JSON before generating.");
         const body = resumeGenerationRequestSchema.parse({
           profile_id: profileId,
-          resume:
-            resume.name.trim() &&
-            (!loadedProfile || loadedProfile === profileId)
-              ? validatedResume()
-              : undefined,
-          formatting: format,
-          job_description: job.description.trim() || null,
-          job_url: job.url.trim() || null,
-          company: job.company,
-          target_role: job.role,
-          job_location: job.location,
-          employment_type: job.employment,
+          job_description: job.description,
           custom_prompt: prompt,
           model: selectedModel || undefined,
         });
-        const result = await api.data<{
-          resume: ResumeDocumentData;
-          analysis: AtsResult;
-        }>("/resume-generator/generate", { method: "POST", body });
-        const next = resumeDocumentSchema.parse(result.resume);
-        const original = resumeDocumentSchema.safeParse(
-          body.resume ?? (profile.data && resumeFromProfile(profile.data)),
-        );
-        replaceResume(next);
-        setLoadedProfile(body.profile_id);
-        recordAnalysis(
-          result.analysis,
-          JSON.stringify({
-            profile_id: body.profile_id,
-            resume: next,
-            formatting: body.formatting,
-            job_description: body.job_description ?? "",
+        const result = resumeGenerationResultSchema.parse(
+          await api.data<ResumeGenerationResult>("/resume-generator/generate", {
+            method: "POST",
+            body,
           }),
         );
-        setTailorNotice(
-          original.success &&
-            JSON.stringify(next) === JSON.stringify(original.data)
-            ? "Tailoring completed. No changes were needed for this draft."
-            : "Tailored resume generated. Review the updated draft and ATS analysis.",
+        const visibility = new Map(
+          resume.sections
+            .filter((section) => section.visible !== undefined)
+            .map((section) => [sectionKey(section), section.visible]),
         );
-        setTab("ats");
+        const next = {
+          ...result.resume,
+          sections: result.resume.sections.map((section) => {
+            const originalSections = resume.sections.filter(
+              ({ kind }) => kind === section.kind,
+            );
+            const renamed =
+              section.kind !== "custom" &&
+              originalSections.length === 1 &&
+              result.resume.sections.filter(({ kind }) => kind === section.kind)
+                .length === 1;
+            const visible =
+              visibility.get(sectionKey(section)) ??
+              (renamed ? originalSections[0].visible : undefined);
+            return visible === undefined ? section : { ...section, visible };
+          }),
+        };
+        latestGenerated.current = next;
+        replaceResume(next);
+        setLoadedProfile(body.profile_id);
+        setGeneration(result);
+        setTab("content");
+        const analysisInput = resumeRequestSchema.parse({
+          profile_id: body.profile_id,
+          resume: next,
+          formatting: format,
+          job_description: body.job_description ?? "",
+        });
+        try {
+          const analysis = await api.data<AtsResult>(
+            "/resume-generator/analyze-ats",
+            { method: "POST", body: analysisInput },
+          );
+          recordAnalysis(analysis, JSON.stringify(analysisInput));
+          setTab("ats");
+        } catch {
+          setTailorError(
+            "The tailored resume is ready. ATS analysis could not run. Use Analyze resume to retry.",
+          );
+        }
       },
       setTailorError,
     );
@@ -609,9 +636,18 @@ export function ResumeWorkspace() {
   }
   useLayoutEffect(() => {
     const source = resumeSource.current?.firstElementChild;
-    if (source instanceof HTMLElement && previewPages.current)
-      renderResumePages(previewPages.current, paginateResume(source));
-  }, [resume, format]);
+    if (!(source instanceof HTMLElement) || !previewPages.current) return;
+    const pages = paginateResume(source);
+    renderResumePages(previewPages.current, pages);
+    const requested = generation?.generation.requested_pages;
+    if (pageGoalStatus.current && requested) {
+      const label = pages.length === 1 ? "page" : "pages";
+      pageGoalStatus.current.textContent =
+        pages.length > requested
+          ? `This draft renders to ${pages.length} ${label} with the current formatting. The prompt requested at most ${requested}.`
+          : `The preview fits within the requested ${requested === 1 ? "one-page" : requested + "-page"} limit.`;
+    }
+  }, [resume, format, generation, mode]);
   const showPages = useCallback(
     (element: HTMLDivElement | null) => {
       if (!element || !previewPages.current) return;
@@ -752,7 +788,7 @@ export function ResumeWorkspace() {
                   !!working ||
                   (mode === "normal"
                     ? !profile.data
-                    : !profileId || json.blocked || !modelAvailable)
+                    : !profileId || !modelAvailable)
                 }
               >
                 <Sparkles size={16} />
@@ -816,10 +852,39 @@ export function ResumeWorkspace() {
                     {tailorError}
                   </p>
                 )}
-                {tailorNotice && (
-                  <p className="rg-success" role="status">
-                    {tailorNotice}
-                  </p>
+                {generation && (
+                  <section
+                    aria-label="Generation result"
+                    className="rg-success"
+                  >
+                    <p role="status">
+                      Generated with {generation.generation.model}.{" "}
+                      {generation.resume.sections.reduce(
+                        (total, section) =>
+                          total +
+                          (section.kind === "experience"
+                            ? section.items.reduce(
+                                (sum, entry) => sum + entry.highlights.length,
+                                0,
+                              )
+                            : 0),
+                        0,
+                      )}{" "}
+                      experience bullets · {generation.resume.sections.length}{" "}
+                      sections
+                      {generation.resume.summary && " · Professional summary"}
+                    </p>
+                    {generation.generation.requested_pages && (
+                      <p ref={pageGoalStatus} />
+                    )}
+                    {!!generation.warnings.length && (
+                      <ul aria-label="Generation warnings">
+                        {generation.warnings.map((warning, index) => (
+                          <li key={index}>{warning}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
                 )}
               </>
             )}
@@ -1086,6 +1151,9 @@ export function ResumeWorkspace() {
       )}
     </div>
   );
+}
+function sectionKey(section: ResumeDocumentData["sections"][number]) {
+  return section.kind + ":" + section.title.trim().toLowerCase();
 }
 function filename(name: string) {
   return (

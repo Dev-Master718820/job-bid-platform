@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { defaultResumeFormatting } from "@job-bid/shared";
 import type { Database } from "@job-bid/shared";
 import { beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
@@ -95,9 +94,7 @@ describe.skipIf(!path)("Express with local Supabase Auth and RLS", () => {
     expect(extraction.body.error.code).toBe("JOB_EXTRACTION_FAILED");
     const input = {
       job_description: null,
-      job_url: null,
       custom_prompt: "Prioritize recent experience",
-      formatting: defaultResumeFormatting(),
     };
     await api
       .post("/api/v1/resume-generator/generate")

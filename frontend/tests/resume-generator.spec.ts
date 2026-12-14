@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
+import { strFromU8, unzipSync } from "fflate";
 
 const fixturePath = process.env.JOB_BID_TEST_FIXTURES;
 const fixtures = fixturePath
@@ -386,7 +387,8 @@ test("keeps Tailor job details editable and carries them into the Applied bid", 
   await expect(
     page.getByRole("button", { name: "Sample", exact: true }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "Load profile", exact: true }).click();
+  const preview = page.getByRole("region", { name: "Resume preview" });
+  await expect(preview.getByText("Your resume will appear here")).toBeVisible();
   const company = "Extracted Company " + randomUUID().slice(0, 8);
   const manualCompany = company + " edited";
   const jobUrl = "https://jobs.example.com/position";
@@ -442,38 +444,80 @@ test("keeps Tailor job details editable and carries them into the Applied bid", 
   await page
     .getByRole("button", { name: "Get Job Description", exact: true })
     .click();
-  await expect(
-    page.getByText(
-      "Unable to retrieve job information from this URL. Please enter the company name and job description manually.",
-    ),
-  ).toBeVisible();
+  await expect(page.getByText("Lookup failed")).toBeVisible();
   await expect(page.getByLabel("Company name", { exact: true })).toHaveValue(
     manualCompany,
   );
   await expect(description).toHaveValue("Manually updated description");
 
   await description.clear();
-  const analyzed = page.waitForResponse(
-    (response) => response.url().endsWith("/analyze-ats") && response.ok(),
-  );
-  await page
-    .getByRole("button", { name: "Analyze resume", exact: true })
-    .click();
-  const analysis = (await (await analyzed).json()).data;
   await page.getByLabel("Job URL", { exact: true }).clear();
-  await page
-    .getByLabel("Custom generation prompt")
-    .fill("Prioritize existing engineering skills.");
+  const prompt =
+    "Write two concise sentences.\n" +
+    "Prioritize existing engineering skills where supported.\n".repeat(66);
+  await page.getByRole("button", { name: "Clear prompt" }).click();
+  await expect(page.getByLabel("Custom generation prompt")).toHaveValue("");
+  await page.getByRole("button", { name: "Reset to default prompt" }).click();
+  await expect(page.getByLabel("Custom generation prompt")).toHaveValue(
+    /complete, professional resume/,
+  );
+  await page.getByRole("button", { name: "Expand prompt editor" }).click();
+  const editorDialog = page.getByRole("dialog", { name: "Generation prompt" });
+  await editorDialog.getByLabel("Custom generation prompt").fill(prompt);
+  await editorDialog.getByRole("button", { name: "Close dialog" }).click();
+  const source = page.getByRole("region", { name: "Resume source" });
+  const generate = source.getByRole("button", {
+    name: "Generate tailored resume",
+  });
   let generationAttempts = 0;
+  const generated = {
+    name: "Fixture Profile",
+    headline: "Backend systems engineer",
+    email: "",
+    phone: "",
+    location: "",
+    link: "",
+    summary: "Tailored from existing experience.",
+    sections: [
+      {
+        kind: "experience",
+        title: "Professional Experience",
+        items: [
+          {
+            title: "Backend Engineer",
+            subtitle: "Pine Systems",
+            location: "",
+            from: "2020-01",
+            to: "",
+            highlights: ["Built reliable integration services."],
+          },
+        ],
+      },
+      {
+        kind: "skills",
+        title: "Technical Skills",
+        items: [
+          {
+            title: "PostgreSQL",
+            subtitle: "",
+            location: "",
+            from: "",
+            to: "",
+            highlights: [],
+          },
+        ],
+      },
+    ],
+  };
+  const nextPrompt = "Use a concise headline and keep technical skills.";
   await page.route("**/api/v1/resume-generator/generate", async (route) => {
     const body = route.request().postDataJSON();
-    expect(body).toMatchObject({
-      job_url: null,
-      job_description: null,
-      company: manualCompany,
-      custom_prompt: "Prioritize existing engineering skills.",
+    expect(body).toEqual({
+      profile_id: expect.any(String),
+      job_description: "",
+      custom_prompt: generationAttempts < 2 ? prompt : nextPrompt,
     });
-    if (++generationAttempts === 1) {
+    if ([1, 3].includes(++generationAttempts)) {
       await route.fulfill({
         status: 503,
         json: {
@@ -491,35 +535,94 @@ test("keeps Tailor job details editable and carries them into the Applied bid", 
         success: true,
         data: {
           resume: {
-            ...body.resume,
-            summary: "Tailored from existing experience.",
+            ...generated,
+            headline:
+              generationAttempts > 2
+                ? "Platform integrations engineer"
+                : generated.headline,
           },
-          analysis,
+          generation: {
+            model: "gpt-6-luna",
+            corrected: false,
+            requested_pages: 1,
+          },
+          warnings: [],
         },
       },
     });
   });
-  await page
-    .getByRole("button", { name: "Generate tailored resume", exact: true })
-    .click();
-  const source = page.getByRole("region", { name: "Resume source" });
+  await generate.click();
   await expect(source.getByRole("alert")).toHaveText(
     "The AI project has reached its API quota.",
   );
-  await expect(page.getByLabel("Custom generation prompt")).toHaveValue(
-    "Prioritize existing engineering skills.",
+  await expect(preview.getByText("Your resume will appear here")).toBeVisible();
+  await expect(page.getByLabel("Custom generation prompt")).toHaveValue(prompt);
+
+  const analyzed = page.waitForResponse(
+    (response) => response.url().endsWith("/analyze-ats") && response.ok(),
   );
-  await source
-    .getByRole("button", { name: "Generate tailored resume" })
-    .click();
-  const preview = page.getByRole("region", { name: "Resume preview" });
+  await generate.click();
+  const analysisResponse = await analyzed;
+  expect(analysisResponse.request().postDataJSON().resume).toMatchObject({
+    headline: generated.headline,
+  });
+  expect((await analysisResponse.json()).data.quality_only).toBe(true);
+  await expect(preview.getByText(generated.summary)).toBeVisible();
+  await expect(preview.getByText(generated.headline)).toBeVisible();
   await expect(
-    preview.getByText("Tailored from existing experience."),
+    source.getByText("The preview fits within the requested one-page limit."),
   ).toBeVisible();
   await page.getByRole("button", { name: "Resume JSON", exact: true }).click();
+  const editor = page.getByRole("textbox", { name: "Resume JSON editor" });
+  await expect(editor).toContainText(generated.summary);
+  await editor.fill(
+    JSON.stringify({ ...generated, headline: "A manually edited headline" }),
+  );
+  await expect(preview.getByText("A manually edited headline")).toBeVisible();
+  await page.getByLabel("Custom generation prompt").fill(nextPrompt);
+  page.once("dialog", (dialog) => void dialog.accept());
+  await generate.click();
+  await expect(source.getByRole("alert")).toHaveText(
+    "The AI project has reached its API quota.",
+  );
+  await expect(preview.getByText("A manually edited headline")).toBeVisible();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await generate.click();
   await expect(
-    page.getByRole("textbox", { name: "Resume JSON editor" }),
-  ).toContainText("Tailored from existing experience.");
+    preview.getByText("Platform integrations engineer"),
+  ).toBeVisible();
+  await expect(editor).not.toBeVisible();
+  await page.getByRole("button", { name: "Content", exact: true }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Headline", exact: true }),
+  ).toHaveValue("Platform integrations engineer");
+  await expect(page.getByLabel("Custom generation prompt")).toHaveValue(
+    nextPrompt,
+  );
+
+  const docxDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "DOCX", exact: true }).click();
+  const docxBytes = readFileSync((await (await docxDownload).path())!);
+  expect(strFromU8(unzipSync(docxBytes)["word/document.xml"])).toContain(
+    "Platform integrations engineer",
+  );
+  const { bytes } = await downloadPdf(page);
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const loading = getDocument({
+    data: new Uint8Array(bytes),
+    useSystemFonts: false,
+  });
+  try {
+    const document = await loading.promise;
+    const content = await (await document.getPage(1)).getTextContent();
+    expect(
+      content.items
+        .flatMap((item) => ("str" in item ? [item.str] : []))
+        .join(" "),
+    ).toContain("Platform integrations engineer");
+  } finally {
+    await loading.destroy();
+  }
 
   await page.getByLabel("Job URL", { exact: true }).fill(jobUrl);
   await description.fill("Final description for the application.");

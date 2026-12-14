@@ -4,13 +4,21 @@ The existing Resume Generator shares a validated document between Content, Resum
 
 ## Tailor and Apply
 
-Choose an authorized profile. The job URL, company name, and description are optional. The target role, location, employment type, prompt, and model can be edited in **Target role and AI options**. Generating without a job description uses the existing profile and draft evidence for general improvement. ATS analysis reports document quality when it lacks a usable job description.
+Select a profile to generate a new resume. Tailor reads the selected profile through the caller’s existing permissions and sends three fields to OpenAI. The current prompt is the writing instruction, the candidate profile supplies evidence, and the complete job description is reference material. The model is verified against the OpenAI project before generation. Each request starts fresh, independently of the Resume JSON editor and the previous draft.
 
-**Get Job Description** reads public pages with Schema.org JobPosting JSON-LD or microdata, plus supported Greenhouse posting pages. It fills empty fields and keeps manual edits. Server-side lookups accept HTTP(S) on its standard ports, resolve and check every address before connecting, pin the checked address for the connection, and recheck redirects. Response size, redirect count, and request duration are bounded. Sites that require sign-in, JavaScript rendering, or metadata the extractor cannot identify fall back to manual entry.
+**Custom generation prompt** starts with editable instructions. Clear, Reset to default, Copy, and Expand are available. A blank prompt uses the documented starter prompt. The editor supports up to 16,000 characters for the prompt and 40,000 for the description, with an explicit error for longer input. The current multiline value is passed unchanged when it contains instructions.
 
-**Save as Applied** prefills the company, role, and URL. Confirm the required company and role in the dialog. The existing bid API attaches the resume snapshot, allows null job URL and description, and derives the owner and timestamp in Supabase.
+Structured Outputs constrain the response to a resume, warnings, and a checklist of measurable instructions identified by the model. The server validates the resume schema, verified contact and employment fields, and source quotes for generated experience bullets. It checks reported bullet counts, summary length, section names and order, and optional metrics. When a draft needs correction, the server can make one additional generation request with the same three inputs and validation findings. If the result is valid with remaining instruction gaps, the UI lists those gaps. Subjective writing choices and the meaning of paraphrases still require review. Page targets are measured against the rendered preview and the selected formatting.
 
-Set server-side `OPENAI_API_KEY` and `RESUME_AI_MODEL` for Tailor. An optional comma-separated `RESUME_AI_MODELS` allowlist adds choices. The server rejects unconfigured model IDs and resolves profile access through the caller's existing permissions. The model ranks supplied facts and can shorten bullets using the existing text, including removing a numeric metric when requested. It keeps employers, dates, skills, and other source facts. The backend validates the output and computes ATS analysis separately. Tailor displays configuration, model access, billing, timeout, and generation errors by the Generate button. Use a model supported by the server API key’s OpenAI project.
+Generated content replaces the current draft only on success. A manual draft prompts for confirmation before replacement. ATS runs separately with the generated content and current formatting. Without a job description, it reports document quality. It leaves the generated content available even if ATS analysis fails.
+
+In **Profiles → Create or Edit → Work experience**, expand an entry to add its role description, responsibilities, achievements, technologies, and projects. The fields are optional and stored in the existing experience JSON. Existing profiles work without migration. You can also give the model explicit additional professional facts in the prompt. Generation never writes those facts back to the profile.
+
+**Get Job Description** reads public pages with Schema.org JobPosting JSON-LD or microdata, plus supported Greenhouse postings. It fills empty fields and keeps manual edits. Server-side lookups accept HTTP(S) on its standard ports, resolve and check every address before connecting, pin the checked address for the connection, and recheck redirects. Oversized postings report a length error. Sites that require sign-in, JavaScript rendering, or unsupported metadata can be entered manually.
+
+**Save as Applied** uses the job URL, company, role, and description from the form and the current resume snapshot. Those job metadata fields remain available in the editor throughout generation.
+
+Set `OPENAI_API_KEY` and `RESUME_AI_MODEL` on the API server. The optional `RESUME_AI_MODELS` setting can add model choices. The backend uses the OpenAI Node SDK, disables response storage, and makes no automatic SDK retries.
 
 ## Resume JSON
 
@@ -25,7 +33,7 @@ For browser PDF, DOCX fallbacks, and the underlying ATS evaluation, see [impleme
 
 ## Verification
 
-Lint, TypeScript checks, the production build, 70 application tests, and nine Playwright workflows passed. The browser tests covered invalid JSON recovery, import confirmation, metadata and template preservation, Tailor without a job description, and saving edited job information through the real Applied bid API. The authenticated extraction endpoint also returned the employer, title, location, and description from a live public Greenhouse posting. The browser test used a controlled Tailor response. A live AI provider request still requires a configured API key and model.
+Mocked provider tests exercise exact prompt transmission, different content and section layouts, evidence validation, and provider failures. Playwright covers empty-draft generation, error and retry, regenerating after an editor change, ATS, exports, and Applied. To evaluate the configured model using a synthetic candidate, run `RUN_LIVE_RESUME_TEST=1 node --env-file=backend/.env node_modules/vitest/vitest.mjs run backend/tests/resume-generation.test.ts -t "configured live model"`.
 
 ## Page and typography controls
 

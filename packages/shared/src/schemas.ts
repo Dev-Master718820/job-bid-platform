@@ -32,6 +32,14 @@ const experienceSchema = z
     location: z.string().trim().max(255),
     work_type: z.enum(workTypes),
     employment_type: z.enum(employmentTypes),
+    description: z.string().trim().max(3000).optional(),
+    responsibilities: z
+      .array(z.string().trim().min(1).max(700))
+      .max(20)
+      .optional(),
+    achievements: z.array(z.string().trim().min(1).max(700)).max(20).optional(),
+    technologies: z.array(z.string().trim().min(1).max(120)).max(30).optional(),
+    projects: z.array(z.string().trim().min(1).max(700)).max(20).optional(),
     ...dateRange,
   })
   .refine(validRange, {

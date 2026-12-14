@@ -1,6 +1,5 @@
 import {
   jobExtractionRequestSchema,
-  resumeFromProfile,
   resumeGenerationRequestSchema,
   resumeRequestSchema,
 } from "@job-bid/shared";
@@ -8,10 +7,7 @@ import type { endpointBinder } from "../controllers/endpoints.js";
 import type { Env } from "../config/env.js";
 import { readProfile } from "../repositories/workspace.js";
 import { analyzeResume } from "../services/ats-analysis.service.js";
-import {
-  fillTailoredSummary,
-  tailorResume,
-} from "../services/resume-tailor.js";
+import { tailorResume } from "../services/resume-tailor.js";
 import type { Profile } from "@job-bid/shared";
 import { getJobInformation } from "../services/job-extraction.js";
 import { HttpError } from "../utils/http.js";
@@ -103,22 +99,10 @@ export function registerResumeGenerator(
         5,
         "The AI tailoring limit was reached. Try again later.",
       );
-      const material = {
-        ...body,
-        resume: body.resume ?? resumeFromProfile(profile),
-        job_description: body.job_description ?? "",
-      };
-      const resume = fillTailoredSummary(
-        await tailorResume(material, {
-          key: env.resumeAi.key,
-          model: body.model ?? env.resumeAi.model,
-        }),
-        profile,
-      );
-      return {
-        resume,
-        analysis: analyzeResume({ ...material, resume }, profile),
-      };
+      return tailorResume(body, profile, {
+        key: env.resumeAi.key,
+        model: body.model ?? env.resumeAi.model,
+      });
     },
   );
 }

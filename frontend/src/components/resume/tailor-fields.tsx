@@ -1,5 +1,7 @@
+import { resumeJobDescriptionLimit } from "@job-bid/shared";
 import type { ResumeGenerationRequest } from "@job-bid/shared";
 import { Button } from "@/components/ui/primitives";
+import { GenerationPrompt } from "./generation-prompt";
 import { ArrowDownToLine } from "lucide-react";
 
 export type JobDetails = {
@@ -87,7 +89,14 @@ export function TailorFields({
         <textarea
           className="ui-textarea"
           rows={5}
-          maxLength={20000}
+          aria-invalid={
+            job.description.length > resumeJobDescriptionLimit || undefined
+          }
+          aria-describedby={
+            job.description.length > resumeJobDescriptionLimit
+              ? "rg-job-limit"
+              : undefined
+          }
           value={job.description}
           onChange={(event) =>
             change({ ...job, description: event.target.value })
@@ -95,6 +104,17 @@ export function TailorFields({
           placeholder="Paste job requirements, or leave blank for general resume improvements"
         />
       </label>
+      {job.description.length > resumeJobDescriptionLimit && (
+        <p id="rg-job-limit" className="field-error">
+          Job description exceeds the{" "}
+          {resumeJobDescriptionLimit.toLocaleString("en-US")}-character limit.
+        </p>
+      )}
+      <GenerationPrompt
+        value={prompt}
+        change={changePrompt}
+        disabled={disabled}
+      />
       <details className="rg-import">
         <summary>Target role and AI options</summary>
         <div className="rg-tailor-options">
@@ -131,17 +151,6 @@ export function TailorFields({
               />
             </label>
           </div>
-          <label className="rg-field">
-            Custom generation prompt
-            <textarea
-              className="ui-textarea"
-              rows={3}
-              maxLength={3000}
-              value={prompt}
-              onChange={(event) => changePrompt(event.target.value)}
-              placeholder="For example, prioritize relevant backend and data experience"
-            />
-          </label>
           <label className="rg-field">
             AI model
             <select

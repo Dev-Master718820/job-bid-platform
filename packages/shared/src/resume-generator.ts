@@ -463,11 +463,19 @@ export function migrateResumeFormatting(value: unknown): ResumeFormatting {
     colors: { ...defaults.colors, ...overrides },
   };
 }
+export const resumeJobDescriptionLimit = 40_000;
+export const resumePromptLimit = 16_000;
+export const defaultResumeGenerationPrompt = `Generate a complete, professional resume based on my candidate profile and the target job description.
+
+Tailor the headline and summary to the role and my actual qualifications. Prioritize relevant experience and technical skills. Write specific, natural experience bullets using my documented responsibilities, technologies, projects, and achievements. Use job keywords where they accurately describe my experience. Preserve names, historical titles, dates, education, and certifications. Flag gaps in the available information.
+
+Return a complete resume.`;
+
 export const resumeRequestSchema = z.strictObject({
   profile_id: z.uuid().optional(),
   resume: resumeDocumentSchema,
   formatting: resumeFormattingSchema,
-  job_description: z.string().trim().max(20000),
+  job_description: z.string().trim().max(resumeJobDescriptionLimit),
 });
 export type ResumeRequest = z.infer<typeof resumeRequestSchema>;
 export const jobSourceUrl = z
@@ -483,25 +491,43 @@ export const jobExtractionRequestSchema = z.strictObject({ url: jobSourceUrl });
 export const jobExtractionResultSchema = z.strictObject({
   company: z.string().max(255).nullable(),
   role: z.string().max(255).nullable(),
-  job_description: z.string().min(1).max(20000),
+  job_description: z.string().min(1).max(resumeJobDescriptionLimit),
   location: z.string().max(255).nullable(),
   employment_type: z.string().max(255).nullable(),
 });
 export type ExtractedJob = z.infer<typeof jobExtractionResultSchema>;
-export const resumeGenerationRequestSchema = resumeRequestSchema.extend({
+export const resumeGenerationRequestSchema = z.strictObject({
   profile_id: z.uuid(),
-  resume: resumeDocumentSchema.optional(),
-  job_description: z.string().trim().max(20000).nullish(),
-  job_url: jobSourceUrl.nullish(),
-  company: z.string().trim().max(255).optional(),
-  target_role: z.string().trim().max(255).optional(),
-  job_location: z.string().trim().max(255).optional(),
-  employment_type: z.string().trim().max(255).optional(),
-  custom_prompt: z.string().trim().max(3000).optional(),
+  job_description: z
+    .string()
+    .max(
+      resumeJobDescriptionLimit,
+      `Job description must be ${resumeJobDescriptionLimit.toLocaleString("en-US")} characters or fewer.`,
+    )
+    .nullish(),
+  custom_prompt: z
+    .string()
+    .max(
+      resumePromptLimit,
+      `Generation prompt must be ${resumePromptLimit.toLocaleString("en-US")} characters or fewer.`,
+    )
+    .default(""),
   model: z.string().trim().min(1).max(100).optional(),
 });
 export type ResumeGenerationRequest = z.infer<
   typeof resumeGenerationRequestSchema
+>;
+export const resumeGenerationResultSchema = z.strictObject({
+  resume: resumeDocumentSchema,
+  warnings: z.array(z.string()),
+  generation: z.strictObject({
+    model: z.string(),
+    corrected: z.boolean(),
+    requested_pages: z.number().int().positive().nullable(),
+  }),
+});
+export type ResumeGenerationResult = z.infer<
+  typeof resumeGenerationResultSchema
 >;
 
 const scoreSchema = z.number().int().min(0).max(100).nullable();

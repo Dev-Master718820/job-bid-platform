@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   defaultResumeFormatting,
   importResumeContent,
@@ -11,10 +11,6 @@ import {
 } from "@job-bid/shared";
 import type { Profile, ResumeRequest } from "@job-bid/shared";
 import { analyzeResume } from "../src/services/ats-analysis.service.js";
-import {
-  fillTailoredSummary,
-  tailorResume,
-} from "../src/services/resume-tailor.js";
 
 const profile: Profile = {
   id: "75000000-0000-4000-8000-000000000001",
@@ -47,8 +43,6 @@ const input: ResumeRequest = {
   job_description:
     "Required: TypeScript, PostgreSQL, Kubernetes\nPreferred: AWS Certification. Join our backend engineer team.",
 };
-
-afterEach(() => vi.unstubAllGlobals());
 
 describe("resume analysis and templates", () => {
   it("scores supported evidence and keeps required and preferred gaps separate", () => {
@@ -161,180 +155,6 @@ describe("resume analysis and templates", () => {
   });
 });
 
-describe("AI tailoring response validation", () => {
-  it("fills an empty summary using only profile-backed, visible resume facts", () => {
-    const revised = fillTailoredSummary(
-      {
-        ...resume,
-        sections: [
-          ...resume.sections,
-          {
-            kind: "skills",
-            title: "Skills",
-            items: [
-              {
-                title: "Kubernetes",
-                subtitle: "",
-                location: "",
-                from: "",
-                to: "",
-                highlights: [],
-              },
-            ],
-          },
-        ],
-      },
-      profile,
-    );
-    expect(revised.summary).toContain("Backend Engineer at Pine");
-    expect(revised.summary).toContain("PostgreSQL");
-    expect(revised.summary).not.toContain("Kubernetes");
-    expect(
-      fillTailoredSummary(
-        { ...resume, summary: "Candidate-written summary." },
-        profile,
-      ).summary,
-    ).toBe("Candidate-written summary.");
-  });
-  it("accepts only a reordering of the supplied facts", async () => {
-    const fetcher = vi.fn(async (_url: string, _init: RequestInit) =>
-      Response.json({
-        output: [
-          {
-            content: [
-              {
-                type: "output_text",
-                text: JSON.stringify({ order: [[0], [], [1, 0], []] }),
-              },
-            ],
-          },
-        ],
-      }),
-    );
-    vi.stubGlobal("fetch", fetcher);
-    const result = await tailorResume(input, {
-      key: "fixture-key",
-      model: "fixture-model",
-    });
-    expect(result.sections[2].items.map((item) => item.title)).toEqual([
-      "PostgreSQL",
-      "TypeScript",
-    ]);
-    expect(result.sections[0]).toEqual(input.resume.sections[0]);
-    const init: RequestInit = fetcher.mock.calls[0][1];
-    expect(JSON.parse(String(init.body))).toMatchObject({
-      store: false,
-      max_output_tokens: 8192,
-    });
-    expect(init.body).not.toContain(profile.email_address);
-  });
-  it("uses Luna's fast mode and applies only grounded bullet edits", async () => {
-    const draft = structuredClone(input);
-    draft.resume.sections[0].items[0].highlights = [
-      "Built 14 services using Spring Boot.",
-      "Helped plan the Kubernetes migration.",
-    ];
-    const fetcher = vi.fn(async (_url: string, _init: RequestInit) =>
-      Response.json({
-        status: "completed",
-        output: [
-          {
-            content: [
-              {
-                type: "output_text",
-                text: JSON.stringify({
-                  order: [[0], [], [1, 0], []],
-                  edits: [
-                    {
-                      section: 0,
-                      item: 0,
-                      bullet: 0,
-                      text: "Built services using Spring Boot.",
-                    },
-                    {
-                      section: 0,
-                      item: 0,
-                      bullet: 1,
-                      text: "Led the Kubernetes migration.",
-                    },
-                  ],
-                }),
-              },
-            ],
-          },
-        ],
-      }),
-    );
-    vi.stubGlobal("fetch", fetcher);
-    const result = await tailorResume(draft, {
-      key: "fixture-key",
-      model: "gpt-6-luna",
-    });
-    expect(result.sections[0].items[0].highlights).toEqual([
-      "Built services using Spring Boot.",
-      "Helped plan the Kubernetes migration.",
-    ]);
-    expect(JSON.parse(String(fetcher.mock.calls[0][1].body))).toMatchObject({
-      reasoning: { effort: "none" },
-    });
-  });
-
-  it.each([
-    [401, "invalid_api_key", "TAILOR_CREDENTIALS"],
-    [404, "model_not_found", "TAILOR_MODEL_ACCESS"],
-    [429, "insufficient_quota", "TAILOR_QUOTA"],
-    [429, "rate_limit_exceeded", "TAILOR_PROVIDER_LIMIT"],
-  ])("classifies provider failure %s %s", async (status, code, expected) => {
-    vi.stubGlobal("fetch", async () =>
-      Response.json(
-        { error: { code, message: "private upstream text" } },
-        { status },
-      ),
-    );
-    await expect(
-      tailorResume(input, { key: "fixture-key", model: "fixture-model" }),
-    ).rejects.toMatchObject({ code: expected });
-  });
-
-  it("reports a response that exhausted the output budget", async () => {
-    vi.stubGlobal("fetch", async () =>
-      Response.json({
-        status: "incomplete",
-        incomplete_details: { reason: "max_output_tokens" },
-        output: [],
-      }),
-    );
-    await expect(
-      tailorResume(input, { key: "fixture-key", model: "fixture-model" }),
-    ).rejects.toMatchObject({ code: "TAILOR_INCOMPLETE" });
-  });
-
-  it("rejects duplicate indices and reports unavailable configuration before network requests", async () => {
-    const fetcher = vi.fn(async (_url: string, _init: RequestInit) =>
-      Response.json({
-        output: [
-          {
-            content: [
-              {
-                type: "output_text",
-                text: JSON.stringify({ order: [[0], [], [0, 0], []] }),
-              },
-            ],
-          },
-        ],
-      }),
-    );
-    vi.stubGlobal("fetch", fetcher);
-    await expect(tailorResume(input, {})).rejects.toMatchObject({
-      status: 503,
-    });
-    expect(fetcher).not.toHaveBeenCalled();
-    await expect(
-      tailorResume(input, { key: "fixture-key", model: "fixture-model" }),
-    ).rejects.toMatchObject({ status: 502 });
-  });
-});
-
 describe("resume JSON exchange", () => {
   it("normalizes the versioned format, retains optional metadata and keeps ongoing employment", () => {
     const result = importResumeContent({
@@ -430,48 +250,6 @@ describe("resume JSON exchange", () => {
         publications: "wrong",
       }),
     ).toThrow(/publications/);
-  });
-  it("can rank a resume with no job description and pass the selected model and editing prompt", async () => {
-    const fetcher = vi.fn(async (_url: string, _init: RequestInit) =>
-      Response.json({
-        output: [
-          {
-            content: [
-              {
-                type: "output_text",
-                text: JSON.stringify({ order: [[0], [], [1, 0], []] }),
-              },
-            ],
-          },
-        ],
-      }),
-    );
-    vi.stubGlobal("fetch", fetcher);
-    const tailored = await tailorResume(
-      {
-        ...input,
-        job_description: "",
-        custom_prompt: "Prioritize database experience",
-        company: "Example",
-      },
-      { key: "fixture-key", model: "chosen-test-model" },
-    );
-    expect(tailored.sections[2].items.map((item) => item.title)).toEqual([
-      "PostgreSQL",
-      "TypeScript",
-    ]);
-    const request = JSON.parse(String(fetcher.mock.calls[0][1].body));
-    expect(request.model).toBe("chosen-test-model");
-    expect(JSON.parse(request.input)).toMatchObject({
-      preferences: "Prioritize database experience",
-      job: { company: "Example", description: "" },
-    });
-    expect(
-      analyzeResume(
-        { ...input, resume: tailored, job_description: "" },
-        profile,
-      ).quality_only,
-    ).toBe(true);
   });
 });
 
