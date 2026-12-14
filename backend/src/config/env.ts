@@ -69,7 +69,7 @@ export function readEnv(input: NodeJS.ProcessEnv) {
   const resumeModels = [
     ...new Set(
       [
-        env.RESUME_AI_MODEL,
+        env.RESUME_AI_MODEL?.trim(),
         ...(env.RESUME_AI_MODELS ?? "").split(",").map((model) => model.trim()),
       ].filter((model): model is string => !!model),
     ),
@@ -85,7 +85,7 @@ export function readEnv(input: NodeJS.ProcessEnv) {
     secretKey,
     logLevel: env.LOG_LEVEL,
     resumeAi: {
-      key: env.OPENAI_API_KEY,
+      key: env.OPENAI_API_KEY?.trim() || undefined,
       model: resumeModels[0],
       models: resumeModels,
     },

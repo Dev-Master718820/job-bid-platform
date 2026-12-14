@@ -370,6 +370,14 @@ test("synchronizes versioned Resume JSON, protects the last valid draft and keep
 test("keeps Tailor job details editable and carries them into the Applied bid", async ({
   page,
 }) => {
+  await page.route("**/api/v1/resume-generator/models", async (route) => {
+    await route.fulfill({
+      json: {
+        success: true,
+        data: { models: ["gpt-6-luna"], default_model: "gpt-6-luna" },
+      },
+    });
+  });
   await openResumeGenerator(page);
   await selectProfile(page);
   await page
@@ -456,6 +464,7 @@ test("keeps Tailor job details editable and carries them into the Applied bid", 
   await page
     .getByLabel("Custom generation prompt")
     .fill("Prioritize existing engineering skills.");
+  let generationAttempts = 0;
   await page.route("**/api/v1/resume-generator/generate", async (route) => {
     const body = route.request().postDataJSON();
     expect(body).toMatchObject({
@@ -464,6 +473,19 @@ test("keeps Tailor job details editable and carries them into the Applied bid", 
       company: manualCompany,
       custom_prompt: "Prioritize existing engineering skills.",
     });
+    if (++generationAttempts === 1) {
+      await route.fulfill({
+        status: 503,
+        json: {
+          success: false,
+          error: {
+            code: "TAILOR_QUOTA",
+            message: "The AI project has reached its API quota.",
+          },
+        },
+      });
+      return;
+    }
     await route.fulfill({
       json: {
         success: true,
@@ -479,6 +501,16 @@ test("keeps Tailor job details editable and carries them into the Applied bid", 
   });
   await page
     .getByRole("button", { name: "Generate tailored resume", exact: true })
+    .click();
+  const source = page.getByRole("region", { name: "Resume source" });
+  await expect(source.getByRole("alert")).toHaveText(
+    "The AI project has reached its API quota.",
+  );
+  await expect(page.getByLabel("Custom generation prompt")).toHaveValue(
+    "Prioritize existing engineering skills.",
+  );
+  await source
+    .getByRole("button", { name: "Generate tailored resume" })
     .click();
   const preview = page.getByRole("region", { name: "Resume preview" });
   await expect(

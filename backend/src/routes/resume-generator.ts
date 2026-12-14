@@ -48,8 +48,8 @@ export function registerResumeGenerator(
       summary: "List configured resume models",
     },
     () => ({
-      models: env.resumeAi.models,
-      default_model: env.resumeAi.model ?? null,
+      models: env.resumeAi.key ? env.resumeAi.models : [],
+      default_model: (env.resumeAi.key && env.resumeAi.model) || null,
     }),
   );
   register(
@@ -89,6 +89,12 @@ export function registerResumeGenerator(
           422,
           "MODEL_UNAVAILABLE",
           "Choose a configured resume model.",
+        );
+      if (!env.resumeAi.key || !env.resumeAi.model)
+        throw new HttpError(
+          503,
+          "TAILOR_UNAVAILABLE",
+          "AI tailoring is unavailable. Ask your administrator to configure the server API key and model.",
         );
       throttle(
         usage,

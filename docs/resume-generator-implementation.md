@@ -10,7 +10,7 @@ Choose an authorized profile. The job URL, company name, and description are opt
 
 **Save as Applied** prefills the company, role, and URL. Confirm the required company and role in the dialog. The existing bid API attaches the resume snapshot, allows null job URL and description, and derives the owner and timestamp in Supabase.
 
-Set server-side `OPENAI_API_KEY` and `RESUME_AI_MODEL` for Tailor. An optional comma-separated `RESUME_AI_MODELS` allowlist adds choices. The server rejects unconfigured model IDs and resolves profile access through the caller's existing permissions. The model ranks supplied facts. The backend validates the result and computes ATS analysis separately.
+Set server-side `OPENAI_API_KEY` and `RESUME_AI_MODEL` for Tailor. An optional comma-separated `RESUME_AI_MODELS` allowlist adds choices. The server rejects unconfigured model IDs and resolves profile access through the caller's existing permissions. The model ranks supplied facts and can shorten bullets using the existing text, including removing a numeric metric when requested. It keeps employers, dates, skills, and other source facts. The backend validates the output and computes ATS analysis separately. Tailor displays configuration, model access, billing, timeout, and generation errors by the Generate button. Use a model supported by the server API key’s OpenAI project.
 
 ## Resume JSON
 

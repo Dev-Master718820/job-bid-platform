@@ -224,10 +224,91 @@ describe("AI tailoring response validation", () => {
     const init: RequestInit = fetcher.mock.calls[0][1];
     expect(JSON.parse(String(init.body))).toMatchObject({
       store: false,
-      max_output_tokens: 1600,
+      max_output_tokens: 8192,
     });
     expect(init.body).not.toContain(profile.email_address);
   });
+  it("uses Luna's fast mode and applies only grounded bullet edits", async () => {
+    const draft = structuredClone(input);
+    draft.resume.sections[0].items[0].highlights = [
+      "Built 14 services using Spring Boot.",
+      "Helped plan the Kubernetes migration.",
+    ];
+    const fetcher = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({
+        status: "completed",
+        output: [
+          {
+            content: [
+              {
+                type: "output_text",
+                text: JSON.stringify({
+                  order: [[0], [], [1, 0], []],
+                  edits: [
+                    {
+                      section: 0,
+                      item: 0,
+                      bullet: 0,
+                      text: "Built services using Spring Boot.",
+                    },
+                    {
+                      section: 0,
+                      item: 0,
+                      bullet: 1,
+                      text: "Led the Kubernetes migration.",
+                    },
+                  ],
+                }),
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const result = await tailorResume(draft, {
+      key: "fixture-key",
+      model: "gpt-6-luna",
+    });
+    expect(result.sections[0].items[0].highlights).toEqual([
+      "Built services using Spring Boot.",
+      "Helped plan the Kubernetes migration.",
+    ]);
+    expect(JSON.parse(String(fetcher.mock.calls[0][1].body))).toMatchObject({
+      reasoning: { effort: "none" },
+    });
+  });
+
+  it.each([
+    [401, "invalid_api_key", "TAILOR_CREDENTIALS"],
+    [404, "model_not_found", "TAILOR_MODEL_ACCESS"],
+    [429, "insufficient_quota", "TAILOR_QUOTA"],
+    [429, "rate_limit_exceeded", "TAILOR_PROVIDER_LIMIT"],
+  ])("classifies provider failure %s %s", async (status, code, expected) => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json(
+        { error: { code, message: "private upstream text" } },
+        { status },
+      ),
+    );
+    await expect(
+      tailorResume(input, { key: "fixture-key", model: "fixture-model" }),
+    ).rejects.toMatchObject({ code: expected });
+  });
+
+  it("reports a response that exhausted the output budget", async () => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        status: "incomplete",
+        incomplete_details: { reason: "max_output_tokens" },
+        output: [],
+      }),
+    );
+    await expect(
+      tailorResume(input, { key: "fixture-key", model: "fixture-model" }),
+    ).rejects.toMatchObject({ code: "TAILOR_INCOMPLETE" });
+  });
+
   it("rejects duplicate indices and reports unavailable configuration before network requests", async () => {
     const fetcher = vi.fn(async (_url: string, _init: RequestInit) =>
       Response.json({

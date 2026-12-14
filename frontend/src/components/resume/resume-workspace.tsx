@@ -118,12 +118,16 @@ export function ResumeWorkspace() {
   const [job, setJob] = useState(emptyJob);
   const [extractionError, setExtractionError] = useState("");
   const [prompt, setPrompt] = useState("");
+  const [tailorError, setTailorError] = useState("");
+  const [tailorNotice, setTailorNotice] = useState("");
   const [model, setModel] = useState("");
   const models = useQuery({
     queryKey: ["resume-models"],
     queryFn: () => api.data<ResumeModels>("/resume-generator/models"),
     enabled: mode === "tailor",
   });
+  const modelAvailable = !!models.data?.default_model;
+  const selectedModel = models.data?.models.includes(model) ? model : "";
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [working, setWorking] = useState<
     | "generate"
@@ -361,43 +365,59 @@ export function ResumeWorkspace() {
       loadProfile();
       return;
     }
-    void run("generate", async () => {
-      if (json.blocked)
-        throw Error("Correct the Resume JSON before generating.");
-      const body = resumeGenerationRequestSchema.parse({
-        profile_id: profileId,
-        resume:
-          resume.name.trim() && (!loadedProfile || loadedProfile === profileId)
-            ? validatedResume()
-            : undefined,
-        formatting: format,
-        job_description: job.description.trim() || null,
-        job_url: job.url.trim() || null,
-        company: job.company,
-        target_role: job.role,
-        job_location: job.location,
-        employment_type: job.employment,
-        custom_prompt: prompt,
-        model: model || undefined,
-      });
-      const result = await api.data<{
-        resume: ResumeDocumentData;
-        analysis: AtsResult;
-      }>("/resume-generator/generate", { method: "POST", body });
-      const next = resumeDocumentSchema.parse(result.resume);
-      replaceResume(next);
-      setLoadedProfile(body.profile_id);
-      recordAnalysis(
-        result.analysis,
-        JSON.stringify({
-          profile_id: body.profile_id,
-          resume: next,
-          formatting: body.formatting,
-          job_description: body.job_description ?? "",
-        }),
-      );
-      setTab("ats");
-    });
+    setTailorError("");
+    setTailorNotice("");
+    void run(
+      "generate",
+      async () => {
+        if (json.blocked)
+          throw Error("Correct the Resume JSON before generating.");
+        const body = resumeGenerationRequestSchema.parse({
+          profile_id: profileId,
+          resume:
+            resume.name.trim() &&
+            (!loadedProfile || loadedProfile === profileId)
+              ? validatedResume()
+              : undefined,
+          formatting: format,
+          job_description: job.description.trim() || null,
+          job_url: job.url.trim() || null,
+          company: job.company,
+          target_role: job.role,
+          job_location: job.location,
+          employment_type: job.employment,
+          custom_prompt: prompt,
+          model: selectedModel || undefined,
+        });
+        const result = await api.data<{
+          resume: ResumeDocumentData;
+          analysis: AtsResult;
+        }>("/resume-generator/generate", { method: "POST", body });
+        const next = resumeDocumentSchema.parse(result.resume);
+        const original = resumeDocumentSchema.safeParse(
+          body.resume ?? (profile.data && resumeFromProfile(profile.data)),
+        );
+        replaceResume(next);
+        setLoadedProfile(body.profile_id);
+        recordAnalysis(
+          result.analysis,
+          JSON.stringify({
+            profile_id: body.profile_id,
+            resume: next,
+            formatting: body.formatting,
+            job_description: body.job_description ?? "",
+          }),
+        );
+        setTailorNotice(
+          original.success &&
+            JSON.stringify(next) === JSON.stringify(original.data)
+            ? "Tailoring completed. No changes were needed for this draft."
+            : "Tailored resume generated. Review the updated draft and ATS analysis.",
+        );
+        setTab("ats");
+      },
+      setTailorError,
+    );
   }
   function moveTo(section: string) {
     if (section === "format") {
@@ -707,7 +727,7 @@ export function ResumeWorkspace() {
                 }}
                 prompt={prompt}
                 changePrompt={setPrompt}
-                model={model}
+                model={selectedModel}
                 changeModel={setModel}
                 models={models.data}
                 extract={extractJob}
@@ -732,7 +752,7 @@ export function ResumeWorkspace() {
                   !!working ||
                   (mode === "normal"
                     ? !profile.data
-                    : !profileId || json.blocked)
+                    : !profileId || json.blocked || !modelAvailable)
                 }
               >
                 <Sparkles size={16} />
@@ -770,6 +790,39 @@ export function ResumeWorkspace() {
                 </Button>
               )}
             </div>
+            {mode === "tailor" && (
+              <>
+                {models.isError && (
+                  <div className="rg-row rg-wrap">
+                    <p className="form-error" role="alert">
+                      Could not load the available AI models.
+                    </p>
+                    <Button
+                      flavor="secondary"
+                      onClick={() => void models.refetch()}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                )}
+                {models.isSuccess && !modelAvailable && (
+                  <p className="form-error" role="alert">
+                    AI tailoring is unavailable. Ask your administrator to
+                    configure the server API key and model.
+                  </p>
+                )}
+                {tailorError && (
+                  <p className="form-error" role="alert">
+                    {tailorError}
+                  </p>
+                )}
+                {tailorNotice && (
+                  <p className="rg-success" role="status">
+                    {tailorNotice}
+                  </p>
+                )}
+              </>
+            )}
             <details className="rg-import">
               <summary>Import and download JSON</summary>
               <div className="rg-row rg-wrap">

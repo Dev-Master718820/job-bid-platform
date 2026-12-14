@@ -146,13 +146,14 @@ export function TailorFields({
             AI model
             <select
               className="ui-select"
+              disabled={disabled || !models?.default_model}
               value={model ?? ""}
               onChange={(event) => changeModel(event.target.value)}
             >
               <option value="">
                 {models?.default_model
                   ? "Default · " + models.default_model
-                  : "Server default"}
+                  : "No model available"}
               </option>
               {models?.models.map((id) => (
                 <option key={id} value={id}>
