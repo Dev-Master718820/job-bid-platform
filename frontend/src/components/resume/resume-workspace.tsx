@@ -14,6 +14,7 @@ import type {
 import {
   bidCreateSchema,
   defaultResumeFormatting,
+  defaultIllustrativeResumePrompt,
   defaultResumeGenerationPrompt,
   resumeGenerationResultSchema,
   importResumeContent,
@@ -120,7 +121,11 @@ export function ResumeWorkspace() {
   const [tab, setTab] = useState<Tab>("content");
   const [job, setJob] = useState(emptyJob);
   const [extractionError, setExtractionError] = useState("");
-  const [prompt, setPrompt] = useState(defaultResumeGenerationPrompt);
+  const [prompt, setPrompt] = useState(defaultIllustrativeResumePrompt);
+  const [illustrative, setIllustrative] = useState(true);
+  const defaultPrompt = illustrative
+    ? defaultIllustrativeResumePrompt
+    : defaultResumeGenerationPrompt;
   const [tailorError, setTailorError] = useState("");
   const [generation, setGeneration] = useState<ResumeGenerationResult | null>(
     null,
@@ -349,7 +354,10 @@ export function ResumeWorkspace() {
   function recordAnalysis(current: AtsResult, newSignature: string) {
     setAnalysis((old) => ({
       current,
-      previous: old?.current.overall_score ?? null,
+      previous:
+        old?.current.draft_mode === current.draft_mode
+          ? (old?.current.overall_score ?? null)
+          : null,
       signature: newSignature,
     }));
   }
@@ -381,7 +389,6 @@ export function ResumeWorkspace() {
     )
       return;
     setTailorError("");
-    setGeneration(null);
     void run(
       "generate",
       async () => {
@@ -389,6 +396,7 @@ export function ResumeWorkspace() {
           profile_id: profileId,
           job_description: job.description,
           custom_prompt: prompt,
+          ...(illustrative && { draft_mode: "illustrative" }),
           model: selectedModel || undefined,
         });
         const result = resumeGenerationResultSchema.parse(
@@ -762,6 +770,7 @@ export function ResumeWorkspace() {
                   if (value.url !== job.url) setExtractionError("");
                 }}
                 prompt={prompt}
+                defaultPrompt={defaultPrompt}
                 changePrompt={setPrompt}
                 model={selectedModel}
                 changeModel={setModel}
@@ -771,6 +780,34 @@ export function ResumeWorkspace() {
                 disabled={!!working}
                 error={extractionError}
               />
+            )}
+            {mode === "tailor" && (
+              <div>
+                <label className="rg-row rg-wrap">
+                  <input
+                    type="checkbox"
+                    checked={illustrative}
+                    disabled={!!working}
+                    aria-describedby="rg-illustrative-help"
+                    onChange={(event) => {
+                      const enabled = event.target.checked;
+                      setIllustrative(enabled);
+                      setPrompt((current) =>
+                        current === defaultPrompt
+                          ? enabled
+                            ? defaultIllustrativeResumePrompt
+                            : defaultResumeGenerationPrompt
+                          : current,
+                      );
+                    }}
+                  />
+                  <span>Illustrative work history</span>
+                </label>
+                <small id="rg-illustrative-help" className="rg-help">
+                  Generate hypothetical roles, projects, and achievements based
+                  on the profile and job description.
+                </small>
+              </div>
             )}
             <div className="rg-row rg-wrap">
               {mode === "tailor" && (

@@ -37,6 +37,7 @@ export const resumeItemSchema = z
 export const resumeDocumentSchema = z
   .object({
     schema_version: z.literal(1).optional(),
+    draft_mode: z.literal("illustrative").optional(),
     name: line.min(1),
     headline: line,
     email: z.email().or(z.literal("")),
@@ -471,6 +472,12 @@ Tailor the headline and summary to the role and my actual qualifications. Priori
 
 Return a complete resume.`;
 
+export const defaultIllustrativeResumePrompt = `Generate a complete, professional resume example based on my candidate profile and the target job description.
+
+Tailor the headline, summary, and skills to the role. Write concrete, varied experience bullets for every listed role, even when the profile provides only job titles and dates. Use plausible illustrative projects, responsibilities, technologies, and achievements that fit the role. Keep the supplied dates for reused employment entries. Use relevant job keywords naturally.
+
+Return a complete resume.`;
+
 export const resumeRequestSchema = z.strictObject({
   profile_id: z.uuid().optional(),
   resume: resumeDocumentSchema,
@@ -498,6 +505,7 @@ export const jobExtractionResultSchema = z.strictObject({
 export type ExtractedJob = z.infer<typeof jobExtractionResultSchema>;
 export const resumeGenerationRequestSchema = z.strictObject({
   profile_id: z.uuid(),
+  draft_mode: z.literal("illustrative").optional(),
   job_description: z
     .string()
     .max(
@@ -547,6 +555,7 @@ export const atsResultSchema = z.object({
   overall_score: scoreSchema,
   classification: z.string(),
   quality_only: z.boolean(),
+  draft_mode: z.literal("illustrative").optional(),
   categories: z.object({
     keyword_match: atsCategorySchema,
     skills_match: atsCategorySchema,

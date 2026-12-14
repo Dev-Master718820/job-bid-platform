@@ -1,17 +1,16 @@
 import { useState } from "react";
-import {
-  defaultResumeGenerationPrompt,
-  resumePromptLimit,
-} from "@job-bid/shared";
+import { resumePromptLimit } from "@job-bid/shared";
 import { toast } from "sonner";
 import { Button, DialogFrame } from "@/components/ui/primitives";
 
 export function GenerationPrompt({
   value,
+  defaultPrompt,
   change,
   disabled,
 }: {
   value: string;
+  defaultPrompt: string;
   change: (value: string) => void;
   disabled: boolean;
 }) {
@@ -54,8 +53,8 @@ export function GenerationPrompt({
         </Button>
         <Button
           flavor="secondary"
-          disabled={disabled || value === defaultResumeGenerationPrompt}
-          onClick={() => change(defaultResumeGenerationPrompt)}
+          disabled={disabled || value === defaultPrompt}
+          onClick={() => change(defaultPrompt)}
         >
           Reset to default prompt
         </Button>

@@ -70,7 +70,9 @@ export function AtsPanel({
               <small>
                 {analysis.quality_only
                   ? "Document quality"
-                  : "Estimated compatibility"}
+                  : analysis.draft_mode === "illustrative"
+                    ? "Illustrative draft match"
+                    : "Estimated compatibility"}
               </small>
               <h3>{analysis.classification}</h3>
               {previous !== null && overall != null && (

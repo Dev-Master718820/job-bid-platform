@@ -515,6 +515,7 @@ test("keeps Tailor job details editable and carries them into the Applied bid", 
     expect(body).toEqual({
       profile_id: expect.any(String),
       job_description: "",
+      draft_mode: "illustrative",
       custom_prompt: generationAttempts < 2 ? prompt : nextPrompt,
     });
     if ([1, 3].includes(++generationAttempts)) {
@@ -536,6 +537,7 @@ test("keeps Tailor job details editable and carries them into the Applied bid", 
         data: {
           resume: {
             ...generated,
+            draft_mode: "illustrative",
             headline:
               generationAttempts > 2
                 ? "Platform integrations engineer"

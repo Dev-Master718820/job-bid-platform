@@ -26,6 +26,7 @@ export function TailorFields({
   job,
   change,
   prompt,
+  defaultPrompt,
   changePrompt,
   model,
   changeModel,
@@ -38,6 +39,7 @@ export function TailorFields({
   job: JobDetails;
   change: (job: JobDetails) => void;
   prompt: string;
+  defaultPrompt: string;
   changePrompt: (value: string) => void;
   model: ResumeGenerationRequest["model"];
   changeModel: (value: string) => void;
@@ -112,6 +114,7 @@ export function TailorFields({
       )}
       <GenerationPrompt
         value={prompt}
+        defaultPrompt={defaultPrompt}
         change={changePrompt}
         disabled={disabled}
       />

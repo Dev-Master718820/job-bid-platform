@@ -168,6 +168,7 @@ export function analyzeResume(
   profile?: Profile,
 ): AtsResult {
   const { formatting } = input;
+  const illustrative = input.resume.draft_mode === "illustrative";
   const resume = {
     ...input.resume,
     sections: input.resume.sections.filter(
@@ -185,7 +186,7 @@ export function analyzeResume(
     ].join("\n"),
   );
   const verified = normalize(
-    profile
+    profile && !illustrative
       ? [
           ...profile.main_skills,
           ...profile.experience.flatMap((x) => [x.position, x.company]),
@@ -194,11 +195,17 @@ export function analyzeResume(
         ].join("\n")
       : "",
   );
-  const entries = extract(input.job_description, profile?.main_skills ?? []);
+  const jobSkills = illustrative
+    ? resume.sections
+        .filter(({ kind }) => kind === "skills")
+        .flatMap(({ items }) => items.map(({ title }) => title))
+        .filter(Boolean)
+    : (profile?.main_skills ?? []);
+  const entries = extract(input.job_description, jobSkills);
   const usableJob =
     normalize(input.job_description).trim().split(/\s+/).length >= 8 &&
     entries.length > 0;
-  const quality_only = !usableJob || !profile;
+  const quality_only = !usableJob || (!profile && !illustrative);
   const keywords: AtsResult["keywords"] = {
     matched: [],
     partial: [],
@@ -206,12 +213,20 @@ export function analyzeResume(
   };
   if (!quality_only)
     for (const entry of entries) {
-      if (has(corpus, entry.term) && has(verified, entry.term))
+      if (
+        has(corpus, entry.term) &&
+        (illustrative || has(verified, entry.term))
+      )
         keywords.matched.push({
           ...entry,
-          reason: "Present in the resume and supported by the profile.",
+          reason: illustrative
+            ? "Present in the draft text."
+            : "Present in the resume and supported by the profile.",
         });
-      else if (has(verified, entry.term) || has(corpus, entry.term))
+      else if (
+        !illustrative &&
+        (has(verified, entry.term) || has(corpus, entry.term))
+      )
         keywords.partial.push({
           ...entry,
           reason: has(verified, entry.term)
@@ -221,7 +236,9 @@ export function analyzeResume(
       else
         keywords.missing.push({
           ...entry,
-          reason: "No matching evidence in the selected profile or resume.",
+          reason: illustrative
+            ? "Missing from the draft text."
+            : "No matching evidence in the selected profile or resume.",
         });
     }
   function coverage(filter: (entry: AtsKeyword) => boolean) {
@@ -238,11 +255,12 @@ export function analyzeResume(
   const job = normalize(input.job_description);
   const relevant = experience.filter(
     (item) =>
-      profile?.experience.some(
-        (row) =>
-          normalize(row.position) === normalize(item.title) &&
-          normalize(row.company) === normalize(item.subtitle),
-      ) &&
+      (illustrative ||
+        profile?.experience.some(
+          (row) =>
+            normalize(row.position) === normalize(item.title) &&
+            normalize(row.company) === normalize(item.subtitle),
+        )) &&
       [...item.title.split(" "), ...keywords.matched.map((x) => x.term)].some(
         (term) =>
           (term.length > 2 || term.includes("#")) &&
@@ -264,7 +282,7 @@ export function analyzeResume(
       (s) => s.kind === "skills" && s.items.some((x) => x.title),
     ),
     ...(experience.length ? [dated === experience.length] : []),
-    ...(profile?.education.length
+    ...(!illustrative && profile?.education.length
       ? [
           resume.sections.some(
             (s) => s.kind === "education" && s.items.some((x) => x.title),
@@ -299,7 +317,9 @@ export function analyzeResume(
       weight,
       explanation:
         score === null
-          ? "Insufficient job or profile information to score this category."
+          ? illustrative
+            ? "Insufficient job description or draft text to score this category."
+            : "Insufficient job or profile information to score this category."
           : explanation,
       suggestion,
     };
@@ -308,7 +328,9 @@ export function analyzeResume(
     keyword_match: category(
       coverage(() => true),
       30,
-      `${keywords.matched.length} of ${entries.length} extracted requirements are present and supported.`,
+      illustrative
+        ? `${keywords.matched.length} of ${entries.length} extracted requirements appear in the draft.`
+        : `${keywords.matched.length} of ${entries.length} extracted requirements are present and supported.`,
       "Review the keyword groups and surface existing qualifications that are absent from the draft.",
     ),
     skills_match: category(
@@ -322,16 +344,24 @@ export function analyzeResume(
         ].includes(x.type),
       ),
       20,
-      "Measures representation of job skills supported by the selected profile.",
-      "Highlight verified skills in Skills or the work entry where you used them.",
+      illustrative
+        ? "Measures which job skills appear in the draft."
+        : "Measures representation of job skills supported by the selected profile.",
+      illustrative
+        ? "Place relevant skills in Skills or demonstrate them in an experience bullet."
+        : "Highlight verified skills in Skills or the work entry where you used them.",
     ),
     experience_relevance: category(
-      quality_only || !profile || !profile.experience.length
+      quality_only || (!illustrative && !profile?.experience.length)
         ? null
         : Math.round((100 * relevant) / Math.max(1, experience.length)),
       20,
-      `${relevant} listed roles match profile experience and contain relevant role or technology evidence.`,
-      "Describe responsibilities and verified accomplishments that relate to the target role.",
+      illustrative
+        ? `${relevant} of ${experience.length} drafted roles mention relevant responsibilities or technologies.`
+        : `${relevant} listed roles match profile experience and contain relevant role or technology evidence.`,
+      illustrative
+        ? "Describe specific responsibilities and outcomes that relate to the job."
+        : "Describe responsibilities and verified accomplishments that relate to the target role.",
     ),
     requirement_coverage: category(
       coverage((x) => x.priority === "required"),
@@ -388,7 +418,9 @@ export function analyzeResume(
   if (experience.some((item) => !item.highlights.length))
     recommendations.push({
       section: "experience",
-      text: "Add a specific, verified achievement to each relevant role to explain your contribution.",
+      text: illustrative
+        ? "Add a specific outcome to each relevant role to show the impact of the work."
+        : "Add a specific, verified achievement to each relevant role to explain your contribution.",
     });
   for (const keyword of keywords.partial
     .filter((x) => has(verified, x.term))
@@ -406,6 +438,7 @@ export function analyzeResume(
     overall_score,
     classification,
     quality_only,
+    ...(illustrative && { draft_mode: "illustrative" }),
     categories,
     keywords,
     recommendations,
@@ -415,7 +448,7 @@ export function analyzeResume(
             "Add a detailed job description to estimate job-specific compatibility.",
           ]
         : []),
-      ...(profile
+      ...(profile || illustrative
         ? []
         : [
             "Select a profile to verify the qualifications described in the resume.",
@@ -423,7 +456,9 @@ export function analyzeResume(
       ...(!atsPreview
         ? ["Multi-column reading order varies by ATS and document export."]
         : []),
-      "This estimate is based on the visible text and template structure. Employers and ATS software can evaluate the same document differently.",
+      illustrative
+        ? "Illustrative score based on the visible draft text and template. Employers and ATS software may score the same document differently."
+        : "This estimate is based on the visible text and template structure. Employers and ATS software can evaluate the same document differently.",
     ],
   };
 }

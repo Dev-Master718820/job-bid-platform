@@ -67,6 +67,11 @@ const checks = {
   summary_sentences: null as number | null,
   summary_words: null as number | null,
   experience_bullets: null as number | null,
+  role_bullet_counts: [] as {
+    employer: string;
+    role_index: number | null;
+    count: number;
+  }[],
   section_order: [] as string[],
   excluded_sections: [] as string[],
   omit_metrics: false,
@@ -300,6 +305,102 @@ describe("prompt-driven resume generation", () => {
     expect(result.warnings).toHaveLength(0);
   });
 
+  it("fills sparse illustrative roles and retries uneven requested bullet counts", async () => {
+    const sparse: Profile = {
+      ...profile,
+      address: null,
+      experience: [
+        { ...profile.experience[0], responsibilities: [], technologies: [] },
+        {
+          ...profile.experience[0],
+          company: "North Market",
+          from: "2024-01",
+          to: "2026-10",
+          responsibilities: [],
+          technologies: [],
+        },
+      ],
+    };
+    const empty = generated([], "Works on reliable backend platforms.");
+    const first = empty.resume.sections[1].items[0];
+    empty.resume.sections[1].items.push({
+      ...first,
+      subtitle: "North Market",
+      from: "2024-01",
+      to: "2026-10",
+    });
+    empty.checks.role_bullet_counts = [
+      { employer: "", role_index: 0, count: 5 },
+      { employer: "", role_index: 1, count: 4 },
+    ];
+    const corrected = structuredClone(empty);
+    corrected.resume.sections[1].items[0].highlights = facts.slice(0, 5);
+    corrected.resume.sections[1].items[1].highlights = facts.slice(4, 8);
+    const calls = mockProvider(empty, corrected);
+    const result = await tailorResume(
+      {
+        custom_prompt:
+          "Write five bullets for the first role and four for the second.",
+        job_description:
+          "Build backend APIs with PostgreSQL and implement data integrations.",
+        draft_mode: "illustrative",
+      },
+      sparse,
+      choices,
+    );
+    expect(calls[1].input[0]).toEqual(calls[0].input[0]);
+    expect(calls[1].input[1].content).toContain(
+      "North Market has 0 experience bullets. The prompt requested 4.",
+    );
+    expect(
+      result.resume.sections[1].items.map(
+        ({ highlights }) => highlights.length,
+      ),
+    ).toEqual([5, 4]);
+    expect(result.resume.sections[1].items[1].to).toBe("2026-10");
+    expect(result.resume.location).toBe("");
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("keeps a usable draft if a correction cannot complete", async () => {
+    const first = generated(facts.slice(0, 3), "Builds reliable services.");
+    first.checks.summary_sentences = 2;
+    const calls = mockProvider(
+      first,
+      Response.json(
+        { error: { message: "Upstream temporarily unavailable" } },
+        { status: 503 },
+      ),
+    );
+    const result = await tailorResume(
+      { custom_prompt: "Write a two-sentence summary." },
+      profile,
+      choices,
+    );
+    expect(calls).toHaveLength(2);
+    expect(result.resume.summary).toBe(first.resume.summary);
+    expect(result.warnings).toEqual([
+      "The summary has 1 sentences. The prompt requested 2.",
+    ]);
+  });
+
+  it("retries one temporary provider failure", async () => {
+    const calls = mockProvider(
+      Response.json(
+        { error: { message: "Upstream temporarily unavailable" } },
+        { status: 503 },
+      ),
+      generated(facts.slice(0, 3), "Builds reliable services."),
+    );
+    const result = await tailorResume(
+      { custom_prompt: "Generate a tailored resume." },
+      profile,
+      choices,
+    );
+    expect(calls).toHaveLength(2);
+    expect(result.resume.summary).toBe("Builds reliable services.");
+  });
+
   it("warns for a sparse profile and returns document quality without a job description", async () => {
     const sparse = {
       ...profile,
@@ -357,6 +458,68 @@ describe("prompt-driven resume generation", () => {
     expect(profile).toEqual(before);
   });
 
+  it("generates illustrative employment and scores its text against the job description", async () => {
+    const output = generated(
+      ["Set up Kubernetes deployments and automated service rollbacks."],
+      "Cloud engineer specializing in Kubernetes deployments.",
+      "Kubernetes",
+    );
+    const role = output.resume.sections[1].items[0];
+    role.title = "Cloud Engineer";
+    role.subtitle = "Illustrative Systems";
+    role.from = "2018-08";
+    role.evidence = [];
+    const job =
+      "We are looking for a cloud engineer with Kubernetes experience operating production deployments.";
+    const calls = mockProvider(output);
+    const result = await tailorResume(
+      {
+        custom_prompt: "Write a cloud-focused resume.",
+        job_description: job,
+        draft_mode: "illustrative",
+      },
+      profile,
+      choices,
+    );
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].instructions).toContain("Create hypothetical roles");
+    expect(result.resume.draft_mode).toBe("illustrative");
+    expect(result.resume.sections[1].items[0]).toMatchObject({
+      title: role.title,
+      subtitle: role.subtitle,
+      from: role.from,
+      highlights: role.highlights,
+    });
+
+    const input = {
+      resume: result.resume,
+      formatting: defaultResumeFormatting("classic"),
+      job_description: job,
+    };
+    const draftScore = analyzeResume(input, profile);
+    expect(draftScore.draft_mode).toBe("illustrative");
+    expect(draftScore.overall_score).toBeGreaterThanOrEqual(90);
+    expect(draftScore.keywords.matched).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          term: "Kubernetes",
+          reason: "Present in the draft text.",
+        }),
+      ]),
+    );
+    const verifiedScore = analyzeResume(
+      {
+        ...input,
+        resume: { ...input.resume, draft_mode: undefined },
+      },
+      profile,
+    );
+    expect(verifiedScore.keywords.partial).toEqual(
+      expect.arrayContaining([expect.objectContaining({ term: "Kubernetes" })]),
+    );
+  });
+
   it("rejects invented experience and facts after a bounded retry", async () => {
     const output = generated(
       ["Built Kubernetes services."],
@@ -395,17 +558,36 @@ describe("prompt-driven resume generation", () => {
     ).rejects.toMatchObject({ code: expected });
   });
 
-  it("fails on incomplete output without substituting profile content", async () => {
-    mockProvider(
+  it("retries an output that exhausted its budget and accepts a complete result", async () => {
+    const calls = mockProvider(
       Response.json({
         status: "incomplete",
         incomplete_details: { reason: "max_output_tokens" },
         output: [],
       }),
+      generated(facts.slice(0, 3), "Builds reliable services."),
     );
+    const result = await tailorResume(
+      { custom_prompt: "Generate a resume." },
+      profile,
+      choices,
+    );
+    expect(calls[1].input[1].content).toContain("response budget");
+    expect(result.resume.summary).toBe("Builds reliable services.");
+  });
+
+  it("reports an incomplete output when both attempts exhaust their budget", async () => {
+    const incomplete = () =>
+      Response.json({
+        status: "incomplete",
+        incomplete_details: { reason: "max_output_tokens" },
+        output: [],
+      });
+    const requests = mockProvider(incomplete(), incomplete());
     await expect(
       tailorResume({ custom_prompt: "Generate a resume." }, profile, choices),
     ).rejects.toMatchObject({ code: "TAILOR_INCOMPLETE" });
+    expect(requests).toHaveLength(2);
   });
 
   it("rejects resume input and oversize fields rather than truncating them", () => {

@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import { Agent } from "undici";
 import { z } from "zod";
 import {
+  defaultIllustrativeResumePrompt,
   defaultResumeGenerationPrompt,
   resumeDocumentSchema,
   resumeKinds,
@@ -10,7 +11,7 @@ import {
   type ResumeGenerationRequest,
   type ResumeGenerationResult,
 } from "@job-bid/shared";
-import { resumeTailoringInstructions } from "../prompts/resume-tailoring.prompt.js";
+import { instructionsForResume } from "../prompts/resume-tailoring.prompt.js";
 import { HttpError } from "../utils/http.js";
 
 const connection = {
@@ -53,6 +54,13 @@ const outputSchema = z.strictObject({
     summary_sentences: nullableCount,
     summary_words: nullableCount,
     experience_bullets: z.number().int().nonnegative().nullable(),
+    role_bullet_counts: z.array(
+      z.strictObject({
+        employer: text,
+        role_index: z.number().int().nonnegative().nullable(),
+        count: z.number().int().nonnegative(),
+      }),
+    ),
     section_order: z.array(text),
     excluded_sections: z.array(text),
     omit_metrics: z.boolean(),
@@ -100,6 +108,7 @@ function validateFacts(
   output: ModelOutput["resume"],
   profile: Profile,
   userPrompt: string,
+  illustrative: boolean,
 ) {
   const issues: string[] = [];
   const warnings: string[] = [];
@@ -128,6 +137,7 @@ function validateFacts(
   for (const section of output.sections) {
     for (const item of section.items) {
       if (section.kind === "experience") {
+        if (illustrative) continue;
         const row = profile.experience.find(
           (entry) =>
             same(item.title, entry.position) &&
@@ -219,6 +229,7 @@ function validateFacts(
         }
       } else if (
         section.kind === "skills" &&
+        !illustrative &&
         !documentedSkills.some((source) => hasSkill(source, item.title)) &&
         !item.evidence.some(
           (quote) =>
@@ -238,6 +249,7 @@ function validateFacts(
 function checkCompliance(
   resume: ResumeDocumentData,
   checks: ModelOutput["checks"],
+  illustrative: boolean,
 ) {
   const issues: string[] = [];
   const count = checks.experience_bullets;
@@ -249,8 +261,42 @@ function checkCompliance(
     entries.some(({ highlights }) => highlights.length !== count)
   )
     issues.push(
-      `The prompt requested ${count} experience bullets per entry. Use that count when sufficient evidence exists.`,
+      `The prompt requested ${count} experience bullets per entry.${illustrative ? "" : " Use that count when sufficient evidence exists."}`,
     );
+  for (const {
+    employer,
+    role_index,
+    count: expected,
+  } of checks.role_bullet_counts) {
+    const role =
+      role_index === null
+        ? entries.find((entry) => same(entry.subtitle, employer))
+        : entries[role_index];
+    if (role?.highlights.length !== expected) {
+      const label =
+        role?.subtitle ||
+        employer ||
+        (role_index !== null ? `role ${role_index + 1}` : "the requested role");
+      issues.push(
+        `${label} has ${role?.highlights.length ?? 0} experience bullets. The prompt requested ${expected}.`,
+      );
+    }
+  }
+
+  if (
+    illustrative &&
+    !entries.some(({ highlights }) => highlights.length) &&
+    checks.experience_bullets !== 0 &&
+    !checks.role_bullet_counts.some(({ count }) => count === 0) &&
+    !checks.excluded_sections.some((section) =>
+      /experience|employment|work\s+history/i.test(section),
+    )
+  ) {
+    issues.push(
+      "Add a work history with concrete illustrative experience bullets, even when the profile lists only employer names and dates.",
+    );
+  }
+
   const summary = resume.summary.trim();
   if (checks.summary_sentences !== null) {
     const sentences = [
@@ -365,7 +411,10 @@ function providerError(error: unknown): never {
 }
 
 export async function tailorResume(
-  input: Pick<ResumeGenerationRequest, "custom_prompt" | "job_description">,
+  input: Pick<
+    ResumeGenerationRequest,
+    "custom_prompt" | "job_description" | "draft_mode"
+  >,
   profile: Profile,
   config: { key: string; model: string },
 ): Promise<ResumeGenerationResult> {
@@ -379,9 +428,13 @@ export async function tailorResume(
     certification,
     main_skills,
   } = profile;
+  const illustrative = input.draft_mode === "illustrative";
+  const defaultPrompt = illustrative
+    ? defaultIllustrativeResumePrompt
+    : defaultResumeGenerationPrompt;
   const prompt = input.custom_prompt.trim()
     ? input.custom_prompt
-    : defaultResumeGenerationPrompt;
+    : defaultPrompt;
   const userMessage = {
     USER_GENERATION_PROMPT: prompt,
     CANDIDATE_PROFILE: {
@@ -415,47 +468,74 @@ export async function tailorResume(
   // The deadline covers model access verification and at most two generation calls.
   const signal = AbortSignal.timeout(100_000);
   let correction: string[] = [];
+  let validatedDraft: ResumeGenerationResult | undefined;
   try {
     await client.models.retrieve(config.model, { timeout: 10_000, signal });
     for (let attempt = 0; attempt < 2; attempt++) {
-      const response = await client.responses.create(
-        {
-          model: config.model,
-          store: false,
-          max_output_tokens: 16_384,
-          ...(config.model === "gpt-6-luna" && {
-            reasoning: { effort: "low" as const },
-          }),
-          instructions: resumeTailoringInstructions,
-          input: [
-            { role: "user", content: serialized },
-            ...(correction.length
-              ? [
-                  {
-                    role: "developer" as const,
-                    content:
-                      "Generate a fresh answer from the same three inputs. Address these validation findings while preserving the user's original request: " +
-                      JSON.stringify(correction),
-                  },
-                ]
-              : []),
-          ],
-          text: { format: responseFormat },
-        },
-        { signal },
-      );
-      if (response.status === "incomplete")
+      let response: OpenAI.Responses.Response;
+      try {
+        response = await client.responses.create(
+          {
+            model: config.model,
+            store: false,
+            max_output_tokens: 16_384,
+            ...(config.model === "gpt-6-luna" && {
+              reasoning: { effort: "low" as const },
+            }),
+            instructions: instructionsForResume(illustrative),
+            input: [
+              { role: "user", content: serialized },
+              ...(correction.length
+                ? [
+                    {
+                      role: "developer" as const,
+                      content:
+                        "Generate a fresh answer from the same three inputs. Address these validation findings while preserving the user's original request: " +
+                        JSON.stringify(correction),
+                    },
+                  ]
+                : []),
+            ],
+            text: { format: responseFormat },
+          },
+          { signal },
+        );
+      } catch (error) {
+        const retryable =
+          error instanceof OpenAI.APIConnectionError ||
+          (error instanceof OpenAI.APIError && (error.status ?? 0) >= 500);
+        if (!retryable || signal.aborted) throw error;
+        if (attempt === 0) continue;
+        if (validatedDraft) break;
+        throw error;
+      }
+      if (response.status === "incomplete") {
+        if (response.incomplete_details?.reason === "max_output_tokens") {
+          if (attempt === 0) {
+            correction = [
+              "Fit the complete resume into the response budget. Shorten the prose while keeping the requested roles and bullets.",
+            ];
+            continue;
+          }
+          if (validatedDraft) break;
+        }
         throw new HttpError(
           502,
           "TAILOR_INCOMPLETE",
-          "The model returned an incomplete resume. Try a shorter requested resume or another configured model.",
+          "The model returned an incomplete resume. Your current draft is still available.",
         );
-      if (response.status === "failed")
+      }
+      if (response.status === "failed") {
+        if (response.error?.code === "server_error") {
+          if (attempt === 0) continue;
+          if (validatedDraft) break;
+        }
         throw new HttpError(
           502,
           "TAILOR_FAILED",
-          "The AI provider could not complete resume generation.",
+          "The AI provider could not complete resume generation. Your current draft is still available.",
         );
+      }
       if (
         response.output.some(
           (item) =>
@@ -480,9 +560,32 @@ export async function tailorResume(
         ];
         continue;
       }
-      const facts = validateFacts(output.resume, profile, prompt);
+      const modelResume = output.resume;
+      const candidate = illustrative
+        ? {
+            ...modelResume,
+            name: profile.name,
+            email: modelResume.email.trim()
+              ? (profile.email_address ?? "")
+              : "",
+            phone: modelResume.phone.trim() ? (profile.phone_number ?? "") : "",
+            location:
+              modelResume.location.trim() &&
+              (profile.address?.length ?? 0) <= 400
+                ? (profile.address ?? "")
+                : "",
+            link:
+              normalizedIncludes(prompt, modelResume.link) &&
+              resumeDocumentSchema.shape.link.safeParse(modelResume.link)
+                .success
+                ? modelResume.link
+                : "",
+          }
+        : modelResume;
+      const facts = validateFacts(candidate, profile, prompt, illustrative);
       const parsed = resumeDocumentSchema.safeParse({
-        ...output.resume,
+        ...candidate,
+        ...(illustrative && { draft_mode: "illustrative" }),
         sections: output.resume.sections.map((section) => ({
           ...section,
           items: section.items.map(({ evidence: _evidence, ...item }) => item),
@@ -497,12 +600,12 @@ export async function tailorResume(
             ];
         continue;
       }
-      const compliance = checkCompliance(parsed.data, output.checks);
-      if (compliance.length && attempt === 0) {
-        correction = compliance;
-        continue;
-      }
-      return {
+      const compliance = checkCompliance(
+        parsed.data,
+        output.checks,
+        illustrative,
+      );
+      const draft: ResumeGenerationResult = {
         resume: parsed.data,
         warnings: [
           ...new Set([
@@ -517,7 +620,14 @@ export async function tailorResume(
           requested_pages: output.checks.max_pages,
         },
       };
+      if (compliance.length && attempt === 0) {
+        validatedDraft = draft;
+        correction = compliance;
+        continue;
+      }
+      return draft;
     }
+    if (validatedDraft) return validatedDraft;
     throw new HttpError(
       502,
       "TAILOR_INVALID",
