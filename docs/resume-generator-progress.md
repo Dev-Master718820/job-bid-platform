@@ -1,5 +1,7 @@
 # Resume Generator implementation progress
 
+See the [current implementation guide](resume-generator-implementation.md) for job URL extraction, Tailor options, and the Resume JSON editor.
+
 The profile-backed editor replaces the Resume Generator placeholder. Existing profile queries and bid writes keep their original access rules. No database migration is required.
 
 | Area                | Implementation                                                                                                                                                                                                                                                                                                                                                    |

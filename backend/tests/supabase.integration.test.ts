@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
+import { defaultResumeFormatting } from "@job-bid/shared";
 import type { Database } from "@job-bid/shared";
 import { beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
@@ -78,6 +79,37 @@ describe.skipIf(!path)("Express with local Supabase Auth and RLS", () => {
       .get("/api/v1/admin/users")
       .auth(tokens.manager, { type: "bearer" })
       .expect(403);
+  });
+
+  it("authorizes job extraction and rejects hidden profiles before AI tailoring even with no job description", async () => {
+    const auth = { type: "bearer" as const };
+    await api
+      .post("/api/v1/resume-generator/extract-job")
+      .send({ url: "https://example.com/job" })
+      .expect(401);
+    const extraction = await api
+      .post("/api/v1/resume-generator/extract-job")
+      .auth(tokens.manager, auth)
+      .send({ url: "http://127.0.0.1/" })
+      .expect(422);
+    expect(extraction.body.error.code).toBe("JOB_EXTRACTION_FAILED");
+    const input = {
+      job_description: null,
+      job_url: null,
+      custom_prompt: "Prioritize recent experience",
+      formatting: defaultResumeFormatting(),
+    };
+    await api
+      .post("/api/v1/resume-generator/generate")
+      .auth(tokens.manager, auth)
+      .send({ ...input, profile_id: data.privateProfileId })
+      .expect(404);
+    const disabled = await api
+      .post("/api/v1/resume-generator/generate")
+      .auth(tokens.manager, auth)
+      .send({ ...input, profile_id: data.profileId })
+      .expect(503);
+    expect(disabled.body.error.code).toBe("TAILOR_UNAVAILABLE");
   });
 
   it("performs manager profile CRUD, searches with pagination, and enforces shared and private access", async () => {

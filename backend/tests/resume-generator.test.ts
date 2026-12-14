@@ -251,3 +251,143 @@ describe("AI tailoring response validation", () => {
     ).rejects.toMatchObject({ status: 502 });
   });
 });
+
+describe("resume JSON exchange", () => {
+  it("normalizes the versioned format, retains optional metadata and keeps ongoing employment", () => {
+    const result = importResumeContent({
+      schema_version: 1,
+      personal_info: {
+        name: "John Smith",
+        headline: "Engineer",
+        email: "john@example.com",
+        website: "https://example.com",
+        pronouns: "he/him",
+      },
+      summary: "An experienced engineer.",
+      experience: [
+        {
+          company: "Example Company",
+          position: "Software Engineer",
+          from: "2021-01",
+          to: null,
+          location: "Denver",
+          highlights: ["Built applications."],
+          work_type: "remote",
+        },
+      ],
+      skills: [{ category: "Programming", items: ["TypeScript", "React"] }],
+      education: [],
+      certifications: [],
+      projects: [
+        {
+          name: "Task manager",
+          description: "A shared planning app.",
+          link: "https://example.com/project",
+        },
+      ],
+      languages: ["English"],
+      awards: ["Contributor award"],
+      publications: [{ title: "Engineering notes" }],
+      volunteer_experience: [{ role: "Mentor", organization: "Tech club" }],
+      interests: ["Cycling"],
+      custom_sections: [
+        {
+          title: "Personal details",
+          visible: false,
+          items: [{ title: "Detail", tag: "custom" }],
+        },
+      ],
+      portfolio_theme: { color: "blue" },
+    });
+    expect(result).toMatchObject({
+      name: "John Smith",
+      link: "https://example.com",
+      personal_info: { pronouns: "he/him" },
+      portfolio_theme: { color: "blue" },
+    });
+    expect(result.sections[0].items[0]).toMatchObject({
+      title: "Software Engineer",
+      subtitle: "Example Company",
+      to: "",
+      work_type: "remote",
+    });
+    expect(
+      result.sections.find((section) => section.kind === "skills")?.items,
+    ).toMatchObject([
+      { title: "TypeScript", subtitle: "Programming" },
+      { title: "React" },
+    ]);
+    expect(
+      result.sections.find((section) => section.title === "Projects")?.items[0],
+    ).toMatchObject({
+      title: "Task manager",
+      link: "https://example.com/project",
+    });
+    expect(result.sections.at(-1)).toMatchObject({
+      title: "Personal details",
+      visible: false,
+      items: [{ tag: "custom" }],
+    });
+    expect(importResumeContent({ ...result, name: "Updated Name" })).toEqual({
+      ...result,
+      name: "Updated Name",
+    });
+  });
+  it("reports malformed optional fields and unsupported schema versions", () => {
+    expect(() =>
+      importResumeContent({
+        schema_version: 77,
+        personal_info: { name: "Person" },
+      }),
+    ).toThrow(/Invalid input/);
+    expect(() =>
+      importResumeContent({
+        schema_version: 1,
+        personal_info: { name: "Person" },
+        publications: "wrong",
+      }),
+    ).toThrow(/publications/);
+  });
+  it("can rank a resume with no job description and pass the selected model and editing prompt", async () => {
+    const fetcher = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({
+        output: [
+          {
+            content: [
+              {
+                type: "output_text",
+                text: JSON.stringify({ order: [[0], [], [1, 0], []] }),
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const tailored = await tailorResume(
+      {
+        ...input,
+        job_description: "",
+        custom_prompt: "Prioritize database experience",
+        company: "Example",
+      },
+      { key: "fixture-key", model: "chosen-test-model" },
+    );
+    expect(tailored.sections[2].items.map((item) => item.title)).toEqual([
+      "PostgreSQL",
+      "TypeScript",
+    ]);
+    const request = JSON.parse(String(fetcher.mock.calls[0][1].body));
+    expect(request.model).toBe("chosen-test-model");
+    expect(JSON.parse(request.input)).toMatchObject({
+      preferences: "Prioritize database experience",
+      job: { company: "Example", description: "" },
+    });
+    expect(
+      analyzeResume(
+        { ...input, resume: tailored, job_description: "" },
+        profile,
+      ).quality_only,
+    ).toBe(true);
+  });
+});

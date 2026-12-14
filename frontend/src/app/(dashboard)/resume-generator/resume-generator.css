@@ -1080,3 +1080,63 @@
 .rg-doc-continuation {
   margin-top: -7px;
 }
+
+.rg-job-url {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+.rg-tailor-options {
+  display: grid;
+  gap: 9px;
+}
+.rg-content-lock {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.rg-content-lock > .rg-warning {
+  margin: 10px 14px 0;
+}
+.rg-code-host {
+  min-width: 0;
+  border: 1px solid var(--rg-border);
+  border-radius: 9px;
+  overflow: hidden;
+  background: #fff;
+}
+.rg-code-host .cm-editor {
+  height: 375px;
+  font-size: 0.8rem;
+}
+.rg-code-host .cm-scroller {
+  overflow: auto;
+}
+.rg-code-host .cm-gutters {
+  background: #f0f5fb;
+  color: #536984;
+  border-color: #dce5ef;
+}
+.rg-code-host .cm-focused {
+  outline: 2px solid var(--rg-blue);
+  outline-offset: -2px;
+}
+.rg-json-example {
+  background: #f1f5fb;
+  border-radius: 7px;
+  padding: 10px;
+  margin: 6px 0;
+  max-height: 260px;
+  overflow: auto;
+  font-size: 0.75rem;
+}
+@media (max-width: 560px) {
+  .rg-job-url {
+    grid-template-columns: 1fr;
+  }
+  .rg-job-url > button {
+    justify-self: start;
+  }
+}

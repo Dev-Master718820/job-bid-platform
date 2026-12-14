@@ -1,4 +1,9 @@
-import { resumeRequestSchema } from "@job-bid/shared";
+import {
+  jobExtractionRequestSchema,
+  resumeFromProfile,
+  resumeGenerationRequestSchema,
+  resumeRequestSchema,
+} from "@job-bid/shared";
 import type { endpointBinder } from "../controllers/endpoints.js";
 import type { Env } from "../config/env.js";
 import { readProfile } from "../repositories/workspace.js";
@@ -8,6 +13,7 @@ import {
   tailorResume,
 } from "../services/resume-tailor.js";
 import type { Profile } from "@job-bid/shared";
+import { getJobInformation } from "../services/job-extraction.js";
 import { HttpError } from "../utils/http.js";
 
 export function registerResumeGenerator(
@@ -15,6 +21,7 @@ export function registerResumeGenerator(
   env: Env,
 ) {
   const usage = new Map<string, { window: number; count: number }>();
+  const lookups = new Map<string, { window: number; count: number }>();
   const windowMs = 60 * 60 * 1000;
   const tag = "Resume Generator";
   register(
@@ -35,44 +42,91 @@ export function registerResumeGenerator(
   );
   register(
     {
+      method: "get",
+      path: "/resume-generator/models",
+      tag,
+      summary: "List configured resume models",
+    },
+    () => ({
+      models: env.resumeAi.models,
+      default_model: env.resumeAi.model ?? null,
+    }),
+  );
+  register(
+    {
+      method: "post",
+      path: "/resume-generator/extract-job",
+      tag,
+      summary: "Read a public employer job posting",
+      body: jobExtractionRequestSchema,
+    },
+    ({ context, body }) => {
+      throttle(
+        lookups,
+        context.account.id,
+        60_000,
+        8,
+        "The job lookup limit was reached. Try again shortly.",
+      );
+      return getJobInformation(body.url);
+    },
+  );
+  register(
+    {
       method: "post",
       path: "/resume-generator/generate",
       tag,
       summary: "Tailor a resume using existing evidence",
-      body: resumeRequestSchema,
+      body: resumeGenerationRequestSchema,
     },
     async ({ context, body }) => {
-      const profile = body.profile_id
-        ? ((await readProfile(context.db, body.profile_id)) as Profile)
-        : undefined;
-      if (!profile || body.job_description.trim().split(/\s+/).length < 8)
+      const profile = (await readProfile(
+        context.db,
+        body.profile_id,
+      )) as Profile;
+      if (body.model && !env.resumeAi.models.includes(body.model))
         throw new HttpError(
           422,
-          "TAILOR_INPUT_REQUIRED",
-          "Select a profile and provide a detailed job description.",
+          "MODEL_UNAVAILABLE",
+          "Choose a configured resume model.",
         );
-      const now = Date.now();
-      for (const [key, entry] of usage)
-        if (entry.window <= now) usage.delete(key);
-      const entry = usage.get(context.account.id) ?? {
-        window: now + windowMs,
-        count: 0,
+      throttle(
+        usage,
+        context.account.id,
+        windowMs,
+        5,
+        "The AI tailoring limit was reached. Try again later.",
+      );
+      const material = {
+        ...body,
+        resume: body.resume ?? resumeFromProfile(profile),
+        job_description: body.job_description ?? "",
       };
-      if (
-        entry.count >= 5 ||
-        (usage.size >= 1000 && !usage.has(context.account.id))
-      )
-        throw new HttpError(
-          429,
-          "TAILOR_LIMIT",
-          "The AI tailoring limit was reached. Try again later.",
-        );
-      usage.set(context.account.id, { ...entry, count: entry.count + 1 });
       const resume = fillTailoredSummary(
-        await tailorResume(body, env.resumeAi),
+        await tailorResume(material, {
+          key: env.resumeAi.key,
+          model: body.model ?? env.resumeAi.model,
+        }),
         profile,
       );
-      return { resume, analysis: analyzeResume({ ...body, resume }, profile) };
+      return {
+        resume,
+        analysis: analyzeResume({ ...material, resume }, profile),
+      };
     },
   );
+}
+function throttle(
+  usage: Map<string, { window: number; count: number }>,
+  id: string,
+  windowMs: number,
+  limit: number,
+  message: string,
+) {
+  const now = Date.now();
+  for (const [key, entry] of usage) if (entry.window <= now) usage.delete(key);
+  const entry = usage.get(id) ?? { window: now + windowMs, count: 0 };
+  if (entry.count >= limit || (usage.size >= 1000 && !usage.has(id)))
+    throw new HttpError(429, "RESUME_RATE_LIMIT", message);
+  usage.set(id, { ...entry, count: entry.count + 1 });
 }

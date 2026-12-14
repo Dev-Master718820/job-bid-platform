@@ -62,13 +62,13 @@ For user updates, send either `{"name":"Updated Name"}` or `{"email":"new@exampl
 
 ## Resume Generator
 
-Both endpoints below require an active account. A supplied `profile_id` is read through the caller's existing profile permissions.
+These endpoints require an active account. A supplied `profile_id` is read through the caller's existing profile permissions.
 
 | Method | Path                                   | Result                                                                                                        |
 | ------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | POST   | `/api/v1/resume-generator/analyze-ats` | Estimated compatibility or general document quality, category scores, requirement groups, and recommendations |
 | POST   | `/api/v1/resume-generator/generate`    | A tailored resume and its ATS analysis                                                                        |
 
-Both accept `{ "profile_id": "<uuid>", "resume": { ... }, "formatting": { ... }, "job_description": "..." }`. Analysis also works without a profile or usable job description and reports document quality in that case. Tailoring requires both. Resume and formatting JSON downloads from the editor use the same validated data structures. No new API or database permission is required to save an Applied bid. The generator sends its validated resume and formatting as `resume_content` through the existing bid creation endpoint.
+Analysis accepts `profile_id`, `resume`, `formatting`, and `job_description`. It returns document quality when job-specific evidence is unavailable. Tailor requires a visible `profile_id` and formatting. It can build a draft from that profile if `resume` is omitted. Optional context includes nullable `job_url` and `job_description`, plus `company`, `target_role`, `job_location`, `employment_type`, `custom_prompt`, and an allowlisted `model`. Extraction accepts `{ "url": "https://…" }` and returns identified posting details or an error that permits manual entry. Resume and formatting JSON downloads from the editor use the same validated data structures. No new API or database permission is required to save an Applied bid. The generator sends its validated resume and formatting as `resume_content` through the existing bid creation endpoint.
 
-Only Tailor calls the AI provider. Set `OPENAI_API_KEY` and `RESUME_AI_MODEL` on the API server to enable it. Use a model that supports structured output in the Responses API. The backend sends numbered resume facts without the personal contact fields and accepts only a complete ordering of existing items. The limit is five attempts per active account per hour per API process. AI results never set the ATS score.
+Only Tailor calls the AI provider. Set `OPENAI_API_KEY` and `RESUME_AI_MODEL` on the API server to enable it. Set optional `RESUME_AI_MODELS` to a comma-separated allowlist. Use a model that supports structured output in the Responses API. The backend sends numbered resume facts without the personal contact fields and accepts only a complete ordering of existing items. The limit is five attempts per active account per hour per API process. AI results never set the ATS score.

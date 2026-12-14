@@ -1,6 +1,7 @@
 import {
   accountStatuses,
   atsResultSchema,
+  jobExtractionResultSchema,
   resumeDocumentSchema,
   jobSchema,
   profileSchema,
@@ -18,6 +19,11 @@ const status = z.object({ id: z.number().int(), type: z.string() });
 const name = z.object({ name: z.string() });
 export const payloadSchemas = {
   AtsAnalysis: atsResultSchema,
+  ExtractedJob: jobExtractionResultSchema,
+  ResumeModels: z.object({
+    models: z.array(z.string()),
+    default_model: z.string().nullable(),
+  }),
   TailoredResume: z.object({
     resume: resumeDocumentSchema,
     analysis: atsResultSchema,
@@ -87,6 +93,8 @@ export const payloadSchemas = {
 
 const resourceSchemas: Record<string, keyof typeof payloadSchemas> = {
   "analyze-ats": "AtsAnalysis",
+  "extract-job": "ExtractedJob",
+  models: "ResumeModels",
   generate: "TailoredResume",
   auth: "Account",
   profiles: "Profile",

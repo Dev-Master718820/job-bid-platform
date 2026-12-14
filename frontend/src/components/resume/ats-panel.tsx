@@ -16,6 +16,7 @@ export function AtsPanel({
   previous,
   outdated,
   busy,
+  disabled,
   recalculate,
   navigate,
 }: {
@@ -23,6 +24,7 @@ export function AtsPanel({
   previous: number | null;
   outdated: boolean;
   busy: boolean;
+  disabled?: boolean;
   recalculate: () => void;
   navigate: (section: string) => void;
 }) {
@@ -85,7 +87,11 @@ export function AtsPanel({
               )}
             </div>
           </div>
-          <Button flavor="secondary" disabled={busy} onClick={recalculate}>
+          <Button
+            flavor="secondary"
+            disabled={busy || disabled}
+            onClick={recalculate}
+          >
             {busy ? "Analyzing…" : "Recalculate ATS score"}
           </Button>
           {Object.entries(analysis.categories).map(([key, category]) => (
@@ -183,7 +189,7 @@ export function AtsPanel({
             Review structure and readability, or add a detailed job description
             for a job-specific estimate.
           </p>
-          <Button disabled={busy} onClick={recalculate}>
+          <Button disabled={busy || disabled} onClick={recalculate}>
             {busy ? "Analyzing…" : "Analyze resume"}
           </Button>
         </>

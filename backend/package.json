@@ -13,11 +13,13 @@
   "dependencies": {
     "@job-bid/shared": "1.0.0",
     "@supabase/supabase-js": "^2.89.0",
+    "cheerio": "^1.2.0",
     "cors": "^2.8.5",
     "dotenv": "^17.2.0",
     "express": "^5.2.0",
     "express-rate-limit": "^8.2.0",
     "helmet": "^8.1.0",
+    "ipaddr.js": "^1.9.1",
     "pino": "^10.1.0",
     "pino-http": "^11.0.0",
     "swagger-ui-express": "^5.0.1",

@@ -4,6 +4,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type {
   AtsResult,
   BidResponse,
+  ExtractedJob,
   Profile,
   ResumeDocumentData,
   ResumeFormatting,
@@ -13,6 +14,9 @@ import {
   bidCreateSchema,
   defaultResumeFormatting,
   importResumeContent,
+  jobSourceUrl,
+  resumeGenerationRequestSchema,
+  sampleResumeJson,
   migrateResumeFormatting,
   resumeDocumentSchema,
   resumeFromProfile,
@@ -26,6 +30,7 @@ import {
   ClipboardCheck,
   FileText,
   LayoutTemplate,
+  Braces,
   Palette,
   PanelTop,
   Sparkles,
@@ -44,6 +49,10 @@ import { ResumeDocument } from "./resume-document";
 import { ResumeEditor } from "./resume-editor";
 import { paginateResume } from "./resume-pagination";
 import { TemplateGallery } from "./template-gallery";
+import { ResumeJsonEditor } from "./resume-json-editor";
+import { readResumeJson, useResumeJson } from "./use-resume-json";
+import { emptyJob, TailorFields } from "./tailor-fields";
+import type { JobDetails, ResumeModels } from "./tailor-fields";
 
 const emptyResume: ResumeDocumentData = {
   name: "",
@@ -57,6 +66,7 @@ const emptyResume: ResumeDocumentData = {
 };
 const tabs = [
   ["content", "Content", FileText],
+  ["json", "Resume JSON", Braces],
   ["templates", "Templates", LayoutTemplate],
   ["format", "Format", Palette],
   ["ats", "ATS analysis", ClipboardCheck],
@@ -83,6 +93,11 @@ export function ResumeWorkspace() {
   const [profileId, setProfileId] = useState("");
   const [loadedProfile, setLoadedProfile] = useState("");
   const [resume, setResume] = useState<ResumeDocumentData>(emptyResume);
+  const json = useResumeJson(resume, (next) => {
+    setResume(next);
+    setApplied(null);
+  });
+  const [jsonFilename, setJsonFilename] = useState("");
   const [history, setHistory] = useState({
     items: [defaultResumeFormatting()],
     index: 0,
@@ -90,10 +105,18 @@ export function ResumeWorkspace() {
   const format = history.items[history.index];
   const [mode, setMode] = useState<"normal" | "tailor">("normal");
   const [tab, setTab] = useState<Tab>("content");
-  const [job, setJob] = useState("");
+  const [job, setJob] = useState(emptyJob);
+  const [extractionError, setExtractionError] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [model, setModel] = useState("");
+  const models = useQuery({
+    queryKey: ["resume-models"],
+    queryFn: () => api.data<ResumeModels>("/resume-generator/models"),
+    enabled: mode === "tailor",
+  });
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [working, setWorking] = useState<
-    "generate" | "analysis" | "docx" | "import" | "apply" | null
+    "generate" | "analysis" | "docx" | "import" | "apply" | "extract" | null
   >(null);
   const busy = useRef(false);
   const [error, setError] = useState("");
@@ -115,21 +138,99 @@ export function ResumeWorkspace() {
   const signature = useMemo(
     () =>
       JSON.stringify({
-        profile_id: loadedProfile || undefined,
+        profile_id: loadedProfile || profileId || undefined,
         resume,
         formatting: format,
-        job_description: job.trim(),
+        job_description: job.description.trim(),
       }),
-    [loadedProfile, resume, format, job],
+    [loadedProfile, profileId, resume, format, job.description],
   );
   const input = () =>
     resumeRequestSchema.parse({
-      profile_id: loadedProfile || undefined,
+      profile_id: loadedProfile || profileId || undefined,
       resume,
       formatting: format,
-      job_description: job,
+      job_description: job.description,
     });
-  const validatedResume = () => resumeDocumentSchema.parse(resume);
+  const validatedResume = () => {
+    if (json.blocked)
+      throw Error("Correct the Resume JSON before using this action.");
+    return resumeDocumentSchema.parse(resume);
+  };
+  function replaceResume(next: ResumeDocumentData) {
+    json.reset();
+    setResume(next);
+    setApplied(null);
+  }
+  function loadSample() {
+    if (
+      json.blocked &&
+      !window.confirm("Replace the unsaved JSON with the sample resume?")
+    )
+      return;
+    replaceResume(importResumeContent(sampleResumeJson));
+    setLoadedProfile("");
+    setError("");
+    setTab("json");
+  }
+  function clearResume() {
+    if (!json.value && !resume.name.trim()) return;
+    if (!window.confirm("Clear the current resume content?")) return;
+    if (!jsonFilename && resume.name.trim())
+      setJsonFilename(resumeJsonFilename(resume.name));
+    replaceResume({
+      ...emptyResume,
+      sections: resume.sections.map(
+        ({ items: _items, description: _description, ...section }) => ({
+          ...section,
+          items: [],
+        }),
+      ),
+    });
+    setAnalysis(null);
+    setError("");
+  }
+  function extractJob() {
+    setExtractionError("");
+    const url = jobSourceUrl.safeParse(job.url);
+    if (!url.success) {
+      setExtractionError("Enter a valid HTTP or HTTPS job URL.");
+      return;
+    }
+    void run(
+      "extract",
+      async () => {
+        const posting = await api.data<ExtractedJob>(
+          "/resume-generator/extract-job",
+          { method: "POST", body: { url: url.data } },
+        );
+        setJob((current) =>
+          current.url.trim() !== url.data
+            ? current
+            : {
+                ...current,
+                company: current.company.trim()
+                  ? current.company
+                  : (posting.company ?? ""),
+                description: current.description.trim()
+                  ? current.description
+                  : posting.job_description,
+                role: current.role.trim() ? current.role : (posting.role ?? ""),
+                location: current.location.trim()
+                  ? current.location
+                  : (posting.location ?? ""),
+                employment: current.employment.trim()
+                  ? current.employment
+                  : (posting.employment_type ?? ""),
+              },
+        );
+      },
+      () =>
+        setExtractionError(
+          "Unable to retrieve job information from this URL. Please enter the company name and job description manually.",
+        ),
+    );
+  }
   function changeFormat(value: ResumeFormatting) {
     setHistory((previous) => {
       if (
@@ -171,6 +272,11 @@ export function ResumeWorkspace() {
   }
   function loadProfile() {
     if (!profile.data) return;
+    if (
+      json.blocked &&
+      !window.confirm("Replace the unsaved JSON with the selected profile?")
+    )
+      return;
     const parsed = resumeDocumentSchema.safeParse(
       resumeFromProfile(profile.data),
     );
@@ -178,7 +284,7 @@ export function ResumeWorkspace() {
       setError("The selected profile contains unsupported resume data.");
       return;
     }
-    setResume(parsed.data);
+    replaceResume(parsed.data);
     setLoadedProfile(profile.data.id);
     setError("");
     setApplied(null);
@@ -192,6 +298,7 @@ export function ResumeWorkspace() {
     }));
   }
   function analyze() {
+    if (json.blocked) return;
     void run("analysis", async () => {
       const body = input();
       const result = await api.data<AtsResult>(
@@ -208,16 +315,39 @@ export function ResumeWorkspace() {
       return;
     }
     void run("generate", async () => {
-      const body = input();
+      if (json.blocked)
+        throw Error("Correct the Resume JSON before generating.");
+      const body = resumeGenerationRequestSchema.parse({
+        profile_id: profileId,
+        resume:
+          resume.name.trim() && (!loadedProfile || loadedProfile === profileId)
+            ? validatedResume()
+            : undefined,
+        formatting: format,
+        job_description: job.description.trim() || null,
+        job_url: job.url.trim() || null,
+        company: job.company,
+        target_role: job.role,
+        job_location: job.location,
+        employment_type: job.employment,
+        custom_prompt: prompt,
+        model: model || undefined,
+      });
       const result = await api.data<{
         resume: ResumeDocumentData;
         analysis: AtsResult;
       }>("/resume-generator/generate", { method: "POST", body });
       const next = resumeDocumentSchema.parse(result.resume);
-      setResume(next);
+      replaceResume(next);
+      setLoadedProfile(body.profile_id);
       recordAnalysis(
         result.analysis,
-        JSON.stringify({ ...body, resume: next }),
+        JSON.stringify({
+          profile_id: body.profile_id,
+          resume: next,
+          formatting: body.formatting,
+          job_description: body.job_description ?? "",
+        }),
       );
       setTab("ats");
     });
@@ -240,28 +370,25 @@ export function ResumeWorkspace() {
   async function importFile(file: File, formatOnly: boolean) {
     if (file.size > 262144)
       throw Error("Choose a JSON file smaller than 256 KB.");
-    const source: unknown = JSON.parse(await file.text());
+    if (!/\.json$/i.test(file.name)) throw Error("Choose a .json file.");
+    const text = await file.text();
     if (formatOnly) {
+      const source: unknown = JSON.parse(text);
       changeFormat(migrateResumeFormatting(source));
       setTab("format");
       return;
     }
-    const candidate =
-      source && typeof source === "object" && "resume" in source
-        ? source.resume
-        : source;
-    const imported = importResumeContent(candidate);
-    const storedFormat =
-      source && typeof source === "object" && "formatting" in source
-        ? migrateResumeFormatting(source.formatting)
-        : null;
-    setResume(imported);
-    if (storedFormat) changeFormat(storedFormat);
-    setLoadedProfile("");
-    setProfileId("");
-    setApplied(null);
-    setTab("content");
+    const imported = readResumeJson(text);
+    if (
+      (resume.name.trim() || json.value) &&
+      !window.confirm("Replace the current resume with this JSON file?")
+    )
+      return;
+    replaceResume(imported);
+    setJsonFilename(file.name);
+    setTab("json");
   }
+
   function loadBid() {
     void run("import", async () => {
       const bid = await api.data<BidResponse>(`/bids/${bidId}`);
@@ -276,12 +403,18 @@ export function ResumeWorkspace() {
         source && typeof source === "object" && "formatting" in source
           ? migrateResumeFormatting(source.formatting)
           : null;
-      setResume(imported);
+      replaceResume(imported);
       if (storedFormat) changeFormat(storedFormat);
       setLoadedProfile(bid.profile_id);
       setProfileId(bid.profile_id);
       setApplied(null);
-      setJob(bid.job_description ?? "");
+      setJob({
+        ...emptyJob,
+        description: bid.job_description ?? "",
+        url: bid.job_url ?? "",
+        company: bid.company,
+        role: bid.role,
+      });
       setTab("content");
     });
   }
@@ -307,14 +440,16 @@ export function ResumeWorkspace() {
   function exportJson(formatOnly: boolean) {
     void run("docx", async () => {
       const { downloadResume } = await import("./resume-export");
-      const payload = formatOnly
-        ? format
-        : { resume: validatedResume(), formatting: format };
+      const payload = formatOnly ? format : validatedResume();
       downloadResume(
         new Blob([JSON.stringify(payload, null, 2)], {
           type: "application/json",
         }),
-        `${formatOnly ? "resume-template" : filename(resume.name)}.json`,
+        formatOnly
+          ? "resume-template.json"
+          : jsonFilename.trim()
+            ? resumeJsonFilename(jsonFilename.replace(/\.json$/i, ""), false)
+            : resumeJsonFilename(resume.name),
       );
     });
   }
@@ -329,16 +464,17 @@ export function ResumeWorkspace() {
         );
         if (!status) throw Error("The Applied status is unavailable.");
         const data = bidCreateSchema.parse({
-          profile_id: loadedProfile,
+          profile_id: loadedProfile || profileId,
           company,
           role,
           job_url: url,
-          job_description: job.trim() || null,
+          job_description: job.description.trim() || null,
           status_id: status.id,
           resume_content: { resume: validatedResume(), formatting: format },
         });
         const bid = await bidService.create(data);
         setApplied(bid.id);
+        setJob((current) => ({ ...current, company, role, url }));
         setApplyOpen(false);
         toast.success("Applied bid saved");
         void client.invalidateQueries({ queryKey: ["list", "/bids"] });
@@ -354,27 +490,30 @@ export function ResumeWorkspace() {
     }
   }, []);
   const nameReady = !!resume.name.trim();
+  const actionsReady = nameReady && !json.blocked && !working;
   return (
     <div className="rg-workspace">
       <PageHeader title="Resume Generator">
         <div className="rg-row rg-wrap">
           <Button
             flavor="secondary"
-            disabled={!nameReady || !!working}
+            disabled={!actionsReady}
             onClick={exportPdf}
           >
             <ArrowDownToLine size={16} /> PDF
           </Button>
           <Button
             flavor="secondary"
-            disabled={!nameReady || !!working}
+            disabled={!actionsReady}
             onClick={exportDocx}
           >
             <ArrowDownToLine size={16} /> DOCX
           </Button>
           {account.role !== "bidder" && (
             <Button
-              disabled={!nameReady || !loadedProfile || !!working || !!applied}
+              disabled={
+                !actionsReady || !(loadedProfile || profileId) || !!applied
+              }
               onClick={() => {
                 setApplyError("");
                 setApplyOpen(true);
@@ -432,17 +571,22 @@ export function ResumeWorkspace() {
               </p>
             )}
             {mode === "tailor" && (
-              <label className="rg-field">
-                Job description
-                <textarea
-                  className="ui-textarea"
-                  rows={5}
-                  maxLength={20000}
-                  placeholder="Paste the job description and required qualifications"
-                  value={job}
-                  onChange={(e) => setJob(e.target.value)}
-                />
-              </label>
+              <TailorFields
+                job={job}
+                change={(value) => {
+                  setJob(value);
+                  if (value.url !== job.url) setExtractionError("");
+                }}
+                prompt={prompt}
+                changePrompt={setPrompt}
+                model={model}
+                changeModel={setModel}
+                models={models.data}
+                extract={extractJob}
+                extracting={working === "extract"}
+                disabled={!!working}
+                error={extractionError}
+              />
             )}
             <div className="rg-row rg-wrap">
               {mode === "tailor" && (
@@ -460,7 +604,7 @@ export function ResumeWorkspace() {
                   !!working ||
                   (mode === "normal"
                     ? !profile.data
-                    : !nameReady || !loadedProfile || !job.trim())
+                    : !profileId || json.blocked)
                 }
               >
                 <Sparkles size={16} />
@@ -470,10 +614,28 @@ export function ResumeWorkspace() {
                     ? "Generate resume"
                     : "Generate tailored resume"}
               </Button>
-              {nameReady && (
+              {mode === "normal" && (
                 <Button
                   flavor="secondary"
                   disabled={!!working}
+                  onClick={loadSample}
+                >
+                  Sample
+                </Button>
+              )}
+              {(nameReady || json.value) && (
+                <Button
+                  flavor="secondary"
+                  disabled={!!working}
+                  onClick={clearResume}
+                >
+                  Clear
+                </Button>
+              )}
+              {nameReady && (
+                <Button
+                  flavor="secondary"
+                  disabled={!actionsReady}
                   onClick={analyze}
                 >
                   Analyze resume
@@ -499,7 +661,7 @@ export function ResumeWorkspace() {
                 </Button>
                 <Button
                   flavor="secondary"
-                  disabled={!nameReady || !!working}
+                  disabled={!actionsReady}
                   onClick={() => exportJson(false)}
                 >
                   Download resume JSON
@@ -565,8 +727,32 @@ export function ResumeWorkspace() {
               ))}
             </div>
             {tab === "content" && (
-              <ResumeEditor resume={resume} change={setResume} />
+              <fieldset
+                className="rg-content-lock"
+                disabled={json.blocked || working === "generate"}
+              >
+                {json.blocked && (
+                  <p className="rg-warning">
+                    Finish editing the Resume JSON before editing structured
+                    content.
+                  </p>
+                )}
+                <ResumeEditor resume={resume} change={replaceResume} />
+              </fieldset>
             )}
+            <ResumeJsonEditor
+              active={tab === "json"}
+              value={json.value}
+              onChange={json.edit}
+              issue={json.issue}
+              pending={json.pending}
+              disabled={!!working}
+              onImport={() => importInput.current?.click()}
+              onDownload={() => exportJson(false)}
+              onClear={clearResume}
+              filename={jsonFilename}
+              onFilename={setJsonFilename}
+            />
             {tab === "templates" && (
               <TemplateGallery
                 current={format.template}
@@ -602,6 +788,7 @@ export function ResumeWorkspace() {
                 previous={analysis?.previous ?? null}
                 outdated={!!analysis && analysis.signature !== signature}
                 busy={!!working}
+                disabled={json.blocked}
                 recalculate={analyze}
                 navigate={moveTo}
               />
@@ -655,6 +842,7 @@ export function ResumeWorkspace() {
       {applyOpen && (
         <ApplyDialog
           error={applyError}
+          job={job}
           working={working === "apply"}
           close={() => setApplyOpen(false)}
           save={saveApplied}
@@ -671,20 +859,32 @@ function filename(name: string) {
       .slice(0, 70) || "resume"
   );
 }
+function resumeJsonFilename(name: string, suffix = true) {
+  const base = suffix
+    ? filename(name).replaceAll("-", "_")
+    : name
+        .trim()
+        .replace(/[^\p{L}\p{N}_. -]/gu, "_")
+        .replace(/^\.+|\.+$/g, "")
+        .slice(0, 75) || "Resume";
+  return base + (suffix ? "_Resume" : "") + ".json";
+}
 function ApplyDialog({
+  job,
   error,
   working,
   close,
   save,
 }: {
+  job: JobDetails;
   error: string;
   working: boolean;
   close: () => void;
   save: (company: string, role: string, url: string) => void;
 }) {
-  const [company, setCompany] = useState("");
-  const [role, setRole] = useState("");
-  const [url, setUrl] = useState("");
+  const [company, setCompany] = useState(job.company);
+  const [role, setRole] = useState(job.role);
+  const [url, setUrl] = useState(job.url);
   return (
     <DialogFrame
       open

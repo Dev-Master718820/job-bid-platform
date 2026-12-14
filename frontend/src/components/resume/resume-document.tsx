@@ -93,8 +93,10 @@ export function ResumeDocument({
     { value: resume.location, icon: MapPin },
     { value: resume.link, icon: Globe, href: resume.link },
   ];
-  const sections = resume.sections.filter((s) =>
-    s.items.some((i) => i.title || i.subtitle || i.highlights.length),
+  const sections = resume.sections.filter(
+    (s) =>
+      s.visible !== false &&
+      s.items.some((i) => i.title || i.subtitle || i.highlights.length),
   );
   const sidebar =
     template.layout === "left" ||

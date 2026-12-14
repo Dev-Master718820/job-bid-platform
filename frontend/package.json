@@ -9,6 +9,12 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lint": "^6.9.8",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
     "@hookform/resolvers": "^5.2.2",
     "@job-bid/shared": "1.0.0",
     "@js-temporal/polyfill": "^0.5.1",
@@ -22,6 +28,7 @@
     "@tanstack/react-table": "^8.21.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "codemirror": "^6.0.2",
     "docx": "^9.16.2",
     "lucide-react": "^0.562.0",
     "next": "^16.0.10",

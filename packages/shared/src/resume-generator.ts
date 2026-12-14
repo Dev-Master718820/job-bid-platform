@@ -14,7 +14,7 @@ export const resumeKinds = [
   "custom",
 ] as const;
 export const resumeItemSchema = z
-  .strictObject({
+  .object({
     title: line,
     subtitle: line,
     location: line,
@@ -22,31 +22,38 @@ export const resumeItemSchema = z
     to: month,
     highlights: z.array(z.string().trim().min(1).max(700)).max(20),
   })
+  .catchall(z.json())
   .refine(
     (item) => !item.from || !item.to || item.to >= item.from,
     "End month must follow the start month",
   );
-export const resumeDocumentSchema = z.strictObject({
-  name: line.min(1),
-  headline: line,
-  email: z.email().or(z.literal("")),
-  phone: line,
-  location: line,
-  link: z
-    .url({ protocol: /^https?$/ })
-    .max(400)
-    .or(z.literal("")),
-  summary: z.string().trim().max(3000),
-  sections: z
-    .array(
-      z.strictObject({
-        kind: z.enum(resumeKinds),
-        title: line.min(1),
-        items: z.array(resumeItemSchema).max(100),
-      }),
-    )
-    .max(20),
-});
+export const resumeDocumentSchema = z
+  .object({
+    schema_version: z.literal(1).optional(),
+    name: line.min(1),
+    headline: line,
+    email: z.email().or(z.literal("")),
+    phone: line,
+    location: line,
+    link: z
+      .url({ protocol: /^https?$/ })
+      .max(400)
+      .or(z.literal("")),
+    summary: z.string().trim().max(3000),
+    sections: z
+      .array(
+        z
+          .object({
+            kind: z.enum(resumeKinds),
+            title: line.min(1),
+            visible: z.boolean().optional(),
+            items: z.array(resumeItemSchema).max(100),
+          })
+          .catchall(z.json()),
+      )
+      .max(20),
+  })
+  .catchall(z.json());
 
 export type ResumeDocumentData = z.infer<typeof resumeDocumentSchema>;
 export type ResumeItem = z.infer<typeof resumeItemSchema>;
@@ -452,6 +459,39 @@ export const resumeRequestSchema = z.strictObject({
   job_description: z.string().trim().max(20000),
 });
 export type ResumeRequest = z.infer<typeof resumeRequestSchema>;
+export const jobSourceUrl = z
+  .string()
+  .trim()
+  .max(2048)
+  .pipe(z.url({ protocol: /^https?$/ }))
+  .refine((value) => {
+    const url = new URL(value);
+    return !url.username && !url.password;
+  }, "Enter a public HTTP or HTTPS URL without credentials");
+export const jobExtractionRequestSchema = z.strictObject({ url: jobSourceUrl });
+export const jobExtractionResultSchema = z.strictObject({
+  company: z.string().max(255).nullable(),
+  role: z.string().max(255).nullable(),
+  job_description: z.string().min(1).max(20000),
+  location: z.string().max(255).nullable(),
+  employment_type: z.string().max(255).nullable(),
+});
+export type ExtractedJob = z.infer<typeof jobExtractionResultSchema>;
+export const resumeGenerationRequestSchema = resumeRequestSchema.extend({
+  profile_id: z.uuid(),
+  resume: resumeDocumentSchema.optional(),
+  job_description: z.string().trim().max(20000).nullish(),
+  job_url: jobSourceUrl.nullish(),
+  company: z.string().trim().max(255).optional(),
+  target_role: z.string().trim().max(255).optional(),
+  job_location: z.string().trim().max(255).optional(),
+  employment_type: z.string().trim().max(255).optional(),
+  custom_prompt: z.string().trim().max(3000).optional(),
+  model: z.string().trim().min(1).max(100).optional(),
+});
+export type ResumeGenerationRequest = z.infer<
+  typeof resumeGenerationRequestSchema
+>;
 
 const scoreSchema = z.number().int().min(0).max(100).nullable();
 const atsCategorySchema = z.object({
@@ -490,83 +530,3 @@ export const atsResultSchema = z.object({
 export type AtsResult = z.infer<typeof atsResultSchema>;
 export type AtsCategory = z.infer<typeof atsCategorySchema>;
 export type AtsKeyword = z.infer<typeof atsKeywordSchema>;
-
-const legacyText = z.string().max(400);
-const legacyResumeSchema = z.object({
-  name: legacyText.min(1),
-  headline: legacyText.optional(),
-  email: z.email().optional(),
-  phone: legacyText.optional(),
-  location: legacyText.optional(),
-  summary: z.string().max(3000).optional(),
-  skills: z.array(legacyText).max(100).optional(),
-  experience: z
-    .array(
-      z.object({
-        company: legacyText,
-        role: legacyText,
-        start_date: month.optional(),
-        end_date: month.optional(),
-        highlights: z.array(z.string().min(1).max(700)).max(20).optional(),
-      }),
-    )
-    .max(100)
-    .optional(),
-  education: z
-    .array(
-      z.object({
-        school: legacyText,
-        degree: legacyText,
-        graduation_year: z.number().int().min(1900).max(2100).optional(),
-      }),
-    )
-    .max(100)
-    .optional(),
-});
-export function importResumeContent(value: unknown): ResumeDocumentData {
-  const current = resumeDocumentSchema.safeParse(value);
-  if (current.success) return current.data;
-  const legacy = legacyResumeSchema.parse(value);
-  return resumeDocumentSchema.parse({
-    name: legacy.name,
-    headline: legacy.headline ?? "",
-    email: legacy.email ?? "",
-    phone: legacy.phone ?? "",
-    location: legacy.location ?? "",
-    link: "",
-    summary: legacy.summary ?? "",
-    sections: [
-      {
-        kind: "experience",
-        title: "Experience",
-        items: (legacy.experience ?? []).map((item) => ({
-          ...blankResumeItem(),
-          title: item.role,
-          subtitle: item.company,
-          from: item.start_date ?? "",
-          to: item.end_date ?? "",
-          highlights: item.highlights ?? [],
-        })),
-      },
-      {
-        kind: "education",
-        title: "Education",
-        items: (legacy.education ?? []).map((item) => ({
-          ...blankResumeItem(),
-          title: item.degree,
-          subtitle: item.graduation_year
-            ? `${item.school} · ${item.graduation_year}`
-            : item.school,
-        })),
-      },
-      {
-        kind: "skills",
-        title: "Skills",
-        items: (legacy.skills ?? []).map((title) => ({
-          ...blankResumeItem(),
-          title,
-        })),
-      },
-    ],
-  });
-}

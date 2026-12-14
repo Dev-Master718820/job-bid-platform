@@ -185,13 +185,11 @@ test("imports a long resume and preserves text across A4 PDF pages", async ({
   await page.getByRole("button", { name: "PDF", exact: true }).click();
   await expect(page.locator(".rg-print .rg-doc-page")).toHaveCount(count);
   await expect(
-    page
-      .locator(".rg-print")
-      .getByRole("heading", {
-        name: "Role 30",
-        exact: true,
-        includeHidden: true,
-      }),
+    page.locator(".rg-print").getByRole("heading", {
+      name: "Role 30",
+      exact: true,
+      includeHidden: true,
+    }),
   ).toHaveCount(1);
   await page.emulateMedia({ media: "print" });
   const pdf = await page.pdf({
@@ -202,4 +200,304 @@ test("imports a long resume and preserves text across A4 PDF pages", async ({
   expect(pdf.toString("latin1").match(/\/Type\s*\/Page\b/g)?.length).toBe(
     count,
   );
+});
+
+async function openResumeGenerator(page: import("@playwright/test").Page) {
+  await page.goto("/signin");
+  await page.getByLabel("Email address").fill(fixtures!.manager.email);
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill(fixtures!.manager.password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.goto("/resume-generator");
+}
+async function selectProfile(page: import("@playwright/test").Page) {
+  await page
+    .getByRole("combobox", { name: "Profile", exact: true })
+    .selectOption({ label: "Fixture Profile" });
+}
+
+test("synchronizes versioned Resume JSON, protects the last valid draft and keeps its template and filename", async ({
+  page,
+}) => {
+  await openResumeGenerator(page);
+  await selectProfile(page);
+  await page.getByRole("button", { name: "Templates", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Select Template Ocean Professional" })
+    .click();
+  await page.getByRole("button", { name: "Sample", exact: true }).click();
+  const preview = page.getByRole("region", { name: "Resume preview" });
+  await expect(
+    preview.getByRole("heading", { name: "John Smith" }),
+  ).toBeVisible();
+  await expect(preview.getByText("Ocean Professional")).toBeVisible();
+  const editor = page.getByRole("textbox", { name: "Resume JSON editor" });
+  await expect(editor).toContainText("John Smith");
+  await editor.fill('{"schema_version":');
+  await expect(
+    page.getByRole("alert").filter({ hasText: "JSON syntax error" }),
+  ).toBeVisible();
+  await expect(
+    preview.getByRole("heading", { name: "John Smith" }),
+  ).toBeVisible();
+  for (const button of [
+    "PDF",
+    "DOCX",
+    "Save as Applied",
+    "Analyze resume",
+    "Download JSON",
+  ])
+    await expect(
+      page.getByRole("button", { name: button, exact: true }),
+    ).toBeDisabled();
+  await editor.fill(
+    JSON.stringify({
+      schema_version: 1,
+      personal_info: {
+        name: "Imported Applicant",
+        headline: "Software Engineer",
+        email: "import@example.com",
+      },
+      skills: [{ category: "Development", items: ["TypeScript"] }],
+      custom_sections: [
+        {
+          title: "Interests",
+          visible: false,
+          items: [{ title: "Bike commuting" }],
+        },
+      ],
+      field_notes: { context: "keep this data" },
+    }),
+  );
+  await expect(
+    preview.getByRole("heading", { name: "Imported Applicant" }),
+  ).toBeVisible();
+  await expect(preview.getByText("Bike commuting")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "PDF", exact: true }),
+  ).toBeEnabled();
+
+  await page.getByRole("button", { name: "Content", exact: true }).click();
+  await expect(page.getByLabel("Full name", { exact: true })).toHaveValue(
+    "Imported Applicant",
+  );
+  await page.getByLabel("Full name", { exact: true }).fill("Edited Applicant");
+  await page.getByRole("button", { name: "Resume JSON", exact: true }).click();
+  await expect(editor).toContainText("Edited Applicant");
+  await expect(editor).toContainText("keep this data");
+  await expect(editor).toContainText("Bike commuting");
+
+  const rejected = page.waitForEvent("dialog");
+  page.once("dialog", (dialog) => void dialog.dismiss());
+  const file = page.locator('input[type="file"]').first();
+  await file.setInputFiles({
+    name: "Rejected.json",
+    mimeType: "application/json",
+    buffer: Buffer.from('{"name":"Rejected Import"}'),
+  });
+  await rejected;
+  await expect(
+    page.getByRole("button", { name: "Import JSON", exact: true }),
+  ).toBeEnabled();
+  await expect(
+    preview.getByRole("heading", { name: "Edited Applicant" }),
+  ).toBeVisible();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await file.setInputFiles({
+    name: "Candidate File.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      '{"name":"Candidate File","summary":"Imported from disk."}',
+    ),
+  });
+  await expect(
+    preview.getByRole("heading", { name: "Candidate File" }),
+  ).toBeVisible();
+  const started = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "Download JSON", exact: true })
+    .click();
+  const download = await started;
+  expect(download.suggestedFilename()).toBe("Candidate File.json");
+  const content = JSON.parse(readFileSync((await download.path())!, "utf8"));
+  expect(content).toMatchObject({
+    name: "Candidate File",
+    summary: "Imported from disk.",
+  });
+  expect(content).not.toHaveProperty("formatting");
+
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Clear JSON", exact: true }).click();
+  await expect(preview.getByText("Your resume will appear here")).toBeVisible();
+  await expect(preview.getByText("Ocean Professional")).toBeVisible();
+  await expect(
+    page
+      .getByRole("combobox", { name: "Profile", exact: true })
+      .locator("option:checked"),
+  ).toHaveText("Fixture Profile");
+  await expect(page.getByLabel("JSON filename")).toHaveValue(
+    "Candidate File.json",
+  );
+});
+
+test("keeps Tailor job details editable and carries them into the Applied bid", async ({
+  page,
+}) => {
+  await openResumeGenerator(page);
+  await selectProfile(page);
+  await page
+    .getByRole("button", { name: "Tailor to a job", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Sample", exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Load profile", exact: true }).click();
+  const company = "Extracted Company " + randomUUID().slice(0, 8);
+  const manualCompany = company + " edited";
+  const jobUrl = "https://jobs.example.com/position";
+  await page.route("**/api/v1/resume-generator/extract-job", async (route) => {
+    if (route.request().postDataJSON().url !== jobUrl) {
+      await route.fulfill({
+        status: 422,
+        json: {
+          success: false,
+          error: { code: "JOB_EXTRACTION_FAILED", message: "Lookup failed" },
+        },
+      });
+      return;
+    }
+    await route.fulfill({
+      json: {
+        success: true,
+        data: {
+          company,
+          role: "Senior Engineer",
+          job_description:
+            "Build reliable services and improve our application workflows.",
+          location: "Denver",
+          employment_type: "FULL_TIME",
+        },
+      },
+    });
+  });
+  await page.getByLabel("Job URL", { exact: true }).fill(jobUrl);
+  await page
+    .getByRole("button", { name: "Get Job Description", exact: true })
+    .click();
+  await expect(page.getByLabel("Company name", { exact: true })).toHaveValue(
+    company,
+  );
+  const description = page.getByRole("textbox", {
+    name: "Job description",
+    exact: true,
+  });
+  await expect(description).toHaveValue(
+    "Build reliable services and improve our application workflows.",
+  );
+  await page.getByText("Target role and AI options", { exact: true }).click();
+  await expect(page.getByLabel("Target job role")).toHaveValue(
+    "Senior Engineer",
+  );
+  await expect(page.getByLabel("Job location")).toHaveValue("Denver");
+  await page.getByLabel("Company name", { exact: true }).fill(manualCompany);
+  await description.fill("Manually updated description");
+  await page
+    .getByLabel("Job URL", { exact: true })
+    .fill("https://jobs.example.com/unavailable");
+  await page
+    .getByRole("button", { name: "Get Job Description", exact: true })
+    .click();
+  await expect(
+    page.getByText(
+      "Unable to retrieve job information from this URL. Please enter the company name and job description manually.",
+    ),
+  ).toBeVisible();
+  await expect(page.getByLabel("Company name", { exact: true })).toHaveValue(
+    manualCompany,
+  );
+  await expect(description).toHaveValue("Manually updated description");
+
+  await description.clear();
+  const analyzed = page.waitForResponse(
+    (response) => response.url().endsWith("/analyze-ats") && response.ok(),
+  );
+  await page
+    .getByRole("button", { name: "Analyze resume", exact: true })
+    .click();
+  const analysis = (await (await analyzed).json()).data;
+  await page.getByLabel("Job URL", { exact: true }).clear();
+  await page
+    .getByLabel("Custom generation prompt")
+    .fill("Prioritize existing engineering skills.");
+  await page.route("**/api/v1/resume-generator/generate", async (route) => {
+    const body = route.request().postDataJSON();
+    expect(body).toMatchObject({
+      job_url: null,
+      job_description: null,
+      company: manualCompany,
+      custom_prompt: "Prioritize existing engineering skills.",
+    });
+    await route.fulfill({
+      json: {
+        success: true,
+        data: {
+          resume: {
+            ...body.resume,
+            summary: "Tailored from existing experience.",
+          },
+          analysis,
+        },
+      },
+    });
+  });
+  await page
+    .getByRole("button", { name: "Generate tailored resume", exact: true })
+    .click();
+  const preview = page.getByRole("region", { name: "Resume preview" });
+  await expect(
+    preview.getByText("Tailored from existing experience."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Resume JSON", exact: true }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Resume JSON editor" }),
+  ).toContainText("Tailored from existing experience.");
+
+  await page.getByLabel("Job URL", { exact: true }).fill(jobUrl);
+  await description.fill("Final description for the application.");
+  await page
+    .getByRole("button", { name: "Save as Applied", exact: false })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Save as Applied" });
+  await expect(dialog.getByLabel("Company")).toHaveValue(manualCompany);
+  await expect(dialog.getByLabel("Role")).toHaveValue("Senior Engineer");
+  await expect(dialog.getByLabel("Job URL (optional)")).toHaveValue(jobUrl);
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/v1/bids") &&
+      response.request().method() === "POST",
+  );
+  await dialog.getByRole("button", { name: "Save Applied bid" }).click();
+  const response = await saved;
+  expect(response.status()).toBe(201);
+  expect((await response.json()).data).toMatchObject({
+    company: manualCompany,
+    role: "Senior Engineer",
+    job_id: null,
+    job_url: jobUrl,
+    job_description: "Final description for the application.",
+  });
+  await page.getByRole("link", { name: "Open Job Tracker" }).click();
+  const row = page.getByRole("row").filter({
+    has: page.getByRole("cell", { name: manualCompany, exact: true }),
+  });
+  await row
+    .getByRole("button", { name: "Delete " + manualCompany + " bid" })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
+  await expect(row).toHaveCount(0);
 });

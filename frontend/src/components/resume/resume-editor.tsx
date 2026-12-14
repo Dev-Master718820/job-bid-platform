@@ -103,6 +103,16 @@ export function ResumeEditor({
               </small>
             </summary>
             <div className="rg-section-fields">
+              <label className="rg-check">
+                <input
+                  type="checkbox"
+                  checked={section.visible !== false}
+                  onChange={(e) =>
+                    setSection(index, { ...section, visible: e.target.checked })
+                  }
+                />{" "}
+                Show section in resume
+              </label>
               <div className="rg-row rg-wrap">
                 <label className="rg-field rg-grow">
                   Section title

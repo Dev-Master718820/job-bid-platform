@@ -128,10 +128,12 @@ export async function makeResumeDocx(
     );
   if (resume.summary)
     body.push(heading("Professional Summary"), paragraph(resume.summary));
-  const sections = resume.sections.filter((section) =>
-    section.items.some(
-      (item) => item.title || item.subtitle || item.highlights.length,
-    ),
+  const sections = resume.sections.filter(
+    (section) =>
+      section.visible !== false &&
+      section.items.some(
+        (item) => item.title || item.subtitle || item.highlights.length,
+      ),
   );
   if (template.layout === "tech")
     sections.sort(

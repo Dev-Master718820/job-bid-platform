@@ -167,7 +167,13 @@ export function analyzeResume(
   input: ResumeRequest,
   profile?: Profile,
 ): AtsResult {
-  const { resume, formatting } = input;
+  const { formatting } = input;
+  const resume = {
+    ...input.resume,
+    sections: input.resume.sections.filter(
+      (section) => section.visible !== false,
+    ),
+  };
   const items = resume.sections.flatMap(({ items }) => items);
   const corpus = normalize(
     [
