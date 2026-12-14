@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { PDFDocument } from "pdf-lib";
 
 const fixturePath = process.env.JOB_BID_TEST_FIXTURES;
 const fixtures = fixturePath
@@ -9,6 +10,25 @@ const fixtures = fixturePath
     })
   : null;
 test.skip(!fixtures, "Use fixtures from the disposable local Supabase stack.");
+
+async function downloadPdf(page: Page) {
+  await page.evaluate(() => {
+    window.print = () => {
+      document.body.dataset.printCalled = "true";
+    };
+  });
+  const ready = page.waitForEvent("download", { timeout: 20_000 });
+  await page.getByRole("button", { name: "PDF", exact: true }).click();
+  const file = await ready;
+  expect(file.suggestedFilename()).toMatch(/\.pdf$/);
+  await expect(page.locator("body")).not.toHaveAttribute(
+    "data-print-called",
+    "true",
+  );
+  const bytes = readFileSync((await file.path())!);
+  expect(bytes.subarray(0, 4).toString()).toBe("%PDF");
+  return { file, bytes, pdf: await PDFDocument.load(bytes) };
+}
 
 test("edits a real profile resume, analyzes ATS, exports and creates an Applied bid", async ({
   page,
@@ -94,19 +114,8 @@ test("edits a real profile resume, analyzes ATS, exports and creates an Applied 
       .getByRole("heading", { name: "Fixture Profile" }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
-  await page.evaluate(() => {
-    window.print = () => {};
-  });
-  await page.getByRole("button", { name: "PDF", exact: true }).click();
-  await expect(page.locator(".rg-print .rg-doc-page")).toHaveCount(1);
-  await page.emulateMedia({ media: "print" });
-  const pdf = await page.pdf({
-    printBackground: true,
-    preferCSSPageSize: true,
-  });
-  expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
-  await page.emulateMedia({ media: "screen" });
-  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  const { pdf } = await downloadPdf(page);
+  expect(pdf.getPageCount()).toBe(1);
 
   await page.getByRole("button", { name: "Save as Applied" }).click();
   const dialog = page.getByRole("dialog", { name: "Save as Applied" });
@@ -135,7 +144,7 @@ test("edits a real profile resume, analyzes ATS, exports and creates an Applied 
 
 test("imports a long resume and preserves text across A4 PDF pages", async ({
   page,
-}) => {
+}, testInfo) => {
   await page.goto("/signin");
   await page.getByLabel("Email address").fill(fixtures!.manager.email);
   await page
@@ -168,38 +177,54 @@ test("imports a long resume and preserves text across A4 PDF pages", async ({
         }),
       ),
     });
-  await page.getByRole("button", { name: "Page view" }).click();
-  const dialog = page.getByRole("dialog", { name: "Page preview" });
+  const preview = page.getByRole("region", { name: "Resume preview" });
   await expect(
-    dialog.getByRole("heading", { name: "Role 30", exact: true }),
+    preview.getByRole("heading", { name: "Role 30", exact: true }),
   ).toBeVisible();
-  const count = await dialog.locator(".rg-doc-page").count();
+  const count = await preview.locator(".rg-doc-page").count();
   expect(count).toBeGreaterThan(1);
   await expect(
-    dialog.getByRole("heading", { name: "Avery Long", exact: true }),
-  ).toHaveCount(count);
-  await page.keyboard.press("Escape");
-  await page.evaluate(() => {
-    window.print = () => {};
-  });
-  await page.getByRole("button", { name: "PDF", exact: true }).click();
-  await expect(page.locator(".rg-print .rg-doc-page")).toHaveCount(count);
+    preview.getByText(`Page 1 of ${count}`, { exact: true }),
+  ).toBeVisible();
   await expect(
-    page.locator(".rg-print").getByRole("heading", {
-      name: "Role 30",
-      exact: true,
-      includeHidden: true,
-    }),
+    preview.getByText(`Page ${count} of ${count}`, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    preview.getByRole("heading", { name: "Avery Long", exact: true }),
   ).toHaveCount(1);
-  await page.emulateMedia({ media: "print" });
-  const pdf = await page.pdf({
-    printBackground: true,
-    preferCSSPageSize: true,
+  await page.getByRole("button", { name: "Page view" }).click();
+  const dialog = page.getByRole("dialog", { name: "Page preview" });
+  await expect(dialog.locator(".rg-doc-page")).toHaveCount(count);
+  await expect(
+    dialog.getByRole("heading", { name: "Avery Long", exact: true }),
+  ).toHaveCount(1);
+  await page.keyboard.press("Escape");
+
+  const { file, bytes, pdf } = await downloadPdf(page);
+  await file.saveAs(testInfo.outputPath("numbered-pages.pdf"));
+  expect(pdf.getPageCount()).toBe(count);
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const loading = getDocument({
+    data: new Uint8Array(bytes),
+    useSystemFonts: false,
   });
-  expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
-  expect(pdf.toString("latin1").match(/\/Type\s*\/Page\b/g)?.length).toBe(
-    count,
-  );
+  try {
+    const reader = await loading.promise;
+    const getText = async (number: number) =>
+      (await (await reader.getPage(number)).getTextContent()).items
+        .flatMap((item) => ("str" in item ? [item.str] : []))
+        .join(" ");
+    expect(await getText(1)).toContain("Avery Long");
+    const subsequent = (
+      await Promise.all(
+        Array.from({ length: count - 1 }, (_, index) => getText(index + 2)),
+      )
+    ).join(" ");
+    expect(subsequent).not.toContain("Avery Long");
+    expect(subsequent).toContain("Role 30");
+  } finally {
+    await loading.destroy();
+  }
 });
 
 async function openResumeGenerator(page: import("@playwright/test").Page) {
@@ -584,20 +609,11 @@ test("formats a resume and uses the selected layout and paper size in exports", 
       .toString(),
   ).toBe("PK");
 
-  await page.evaluate(() => {
-    window.print = () => {};
-  });
-  await page.getByRole("button", { name: "PDF", exact: true }).click();
-  await expect(page.locator(".rg-print .rg-doc-page")).toHaveCount(1);
-  await page.emulateMedia({ media: "print" });
-  const pdf = await page.pdf({
-    path: testInfo.outputPath("formatted-resume.pdf"),
-    printBackground: true,
-    preferCSSPageSize: true,
-  });
-  expect(pdf.toString("latin1")).toMatch(
-    /\/MediaBox\s*\[0\s+0\s+792(?:\.\d+)?\s+612(?:\.\d+)?\]/,
-  );
+  const { file, pdf } = await downloadPdf(page);
+  await file.saveAs(testInfo.outputPath("formatted-resume.pdf"));
+  expect(pdf.getPageCount()).toBe(1);
+  expect(pdf.getPage(0).getWidth()).toBeCloseTo(792);
+  expect(pdf.getPage(0).getHeight()).toBeCloseTo(612);
 });
 
 test("imports a Word template and a text PDF into saved editable templates", async ({
@@ -613,18 +629,7 @@ test("imports a Word template and a text PDF into saved editable templates", asy
   await page.getByRole("button", { name: "DOCX", exact: true }).click();
   const docx = readFileSync((await (await download).path())!);
 
-  await page.evaluate(() => {
-    window.print = () => {};
-  });
-  await page.getByRole("button", { name: "PDF", exact: true }).click();
-  await expect(page.locator(".rg-print .rg-doc-page")).toHaveCount(1);
-  await page.emulateMedia({ media: "print" });
-  const pdf = await page.pdf({
-    printBackground: true,
-    preferCSSPageSize: true,
-  });
-  await page.emulateMedia({ media: "screen" });
-  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  const { bytes: pdf } = await downloadPdf(page);
 
   const templates = page.getByRole("button", {
     name: "Templates",

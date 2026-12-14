@@ -229,8 +229,6 @@
 }
 .rg-preview-sheet {
   flex: 0 0 auto;
-  box-shadow: 0 8px 26px #15366029;
-  border-radius: 3px;
 }
 .rg-preview-foot {
   padding: 9px 16px;
@@ -289,7 +287,7 @@
   margin-bottom: 12px;
 }
 
-/* Document layout is shared by the main preview, gallery and print. */
+/* Document layout is shared by the live preview, gallery, and PDF export. */
 .rg-doc {
   position: relative;
   isolation: isolate;
@@ -995,40 +993,8 @@
   }
 }
 
-.rg-print {
-  display: none;
-}
-@media print {
-  body:has(> .rg-print) > :not(.rg-print) {
-    display: none !important;
-  }
-  body:has(> .rg-print) {
-    margin: 0 !important;
-    background: white !important;
-  }
-  .rg-print {
-    display: block;
-  }
-  .rg-print .rg-doc {
-    display: block;
-    box-shadow: none;
-    overflow: visible;
-    zoom: 1;
-  }
-  .rg-print .rg-doc-header,
-  .rg-print .rg-doc-item,
-  .rg-print .rg-doc-footer {
-    break-inside: avoid;
-  }
-  .rg-print .rg-doc-section h2 {
-    break-after: avoid;
-  }
-  .rg-print .rg-doc-section {
-    margin-top: 6px;
-  }
-}
 .rg-doc.rg-doc-page {
-  height: calc(var(--rg-page-height, 297mm) - 1px);
+  height: var(--rg-page-height, 297mm);
   min-height: 0;
 }
 .rg-doc-page .rg-doc-header,
@@ -1045,20 +1011,32 @@
   visibility: hidden;
   pointer-events: none;
 }
-.rg-page-preview .rg-doc + .rg-doc {
-  margin-top: 17px;
-}
 .rg-preview-foot {
   justify-content: space-between;
 }
-@media print {
-  .rg-print .rg-doc.rg-doc-page {
-    display: flex;
-    break-after: page;
-  }
-  .rg-print .rg-doc.rg-doc-page:last-child {
-    break-after: auto;
-  }
+
+.rg-page-figure {
+  width: max-content;
+  margin: 0 auto;
+}
+.rg-page-figure + .rg-page-figure {
+  margin-top: 30px;
+}
+.rg-page-figure figcaption {
+  text-align: center;
+  margin-top: 10px;
+  color: var(--rg-preview-label, #52617a);
+  font-size: 19px;
+}
+.rg-page-figure .rg-doc {
+  box-shadow: 0 6px 20px #0003;
+  overflow: hidden;
+}
+.rg-pdf-capture {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: -1;
+  pointer-events: none;
 }
 
 .rg-doc-continuation {
@@ -1145,6 +1123,9 @@
   gap: 10px;
 }
 .rg-page-preview .rg-doc {
+  zoom: 1;
+}
+.rg-page-preview .rg-page-figure {
   zoom: var(--rg-page-zoom, 0.72);
 }
 
@@ -1301,7 +1282,10 @@
 }
 :root[data-theme="dark"]
   :is(.rg-preview-frame, .rg-gallery-preview, .rg-template-thumb) {
-  background: #26344d;
+  background-color: #111827;
+  background-image: radial-gradient(#33415a 1px, transparent 1px);
+  background-size: 14px 14px;
+  --rg-preview-label: #b9c6dc;
 }
 :root[data-theme="dark"]
   :is(

@@ -11,6 +11,30 @@ function chunks(section: Element) {
   const content = [...section.children].filter((child) => child !== heading);
   const groups: Element[] = [];
   for (const entry of content) {
+    if (entry.matches(".rg-doc-skills") && entry.children.length > 12) {
+      const items = [...entry.children];
+      for (let index = 0; index < items.length; index += 12) {
+        const list = entry.cloneNode(false);
+        for (const item of items.slice(index, index + 12))
+          list.appendChild(item.cloneNode(true));
+        groups.push(list as Element);
+      }
+      continue;
+    }
+    if (
+      section.matches(".rg-doc-summary") &&
+      (entry.textContent?.length ?? 0) > 600
+    ) {
+      for (const text of entry.textContent!.match(
+        /[\s\S]{1,450}(?=\s|$)|\S+/gu,
+      ) ?? []) {
+        if (!text.trim()) continue;
+        const paragraph = entry.cloneNode(false);
+        paragraph.textContent = text.trim();
+        groups.push(paragraph as Element);
+      }
+      continue;
+    }
     const highlights = entry.matches(".rg-doc-item")
       ? entry.querySelector(":scope > ul")
       : null;
@@ -49,7 +73,7 @@ export function paginateResume(source: HTMLElement): HTMLElement[] {
   function addPage(): Page {
     const root = source.cloneNode(false) as HTMLElement;
     root.classList.add("rg-doc-page");
-    if (header) root.append(header.cloneNode(true));
+    if (!pages.length && header) root.append(header.cloneNode(true));
     const content = document.createElement("div");
     content.className = "rg-doc-content";
     const main = document.createElement("div");
@@ -110,7 +134,9 @@ export function paginateResume(source: HTMLElement): HTMLElement[] {
         part.append(child);
         if (
           !fits(page, part) &&
-          (count > 0 || page[lane]!.children.length > 1)
+          (count > 0 ||
+            page[lane]!.children.length > 1 ||
+            (pageNumber === 0 && header))
         ) {
           child.remove();
           if (count === 0) part.remove();
@@ -133,4 +159,19 @@ export function paginateResume(source: HTMLElement): HTMLElement[] {
   } finally {
     measurement.remove();
   }
+}
+
+export function renderResumePages(
+  container: HTMLElement,
+  pages: readonly Element[],
+) {
+  const figures = pages.map((page, index) => {
+    const figure = document.createElement("figure");
+    figure.className = "rg-page-figure";
+    const caption = document.createElement("figcaption");
+    caption.textContent = `Page ${index + 1} of ${pages.length}`;
+    figure.append(page, caption);
+    return figure;
+  });
+  container.replaceChildren(...figures);
 }

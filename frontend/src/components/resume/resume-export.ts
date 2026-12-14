@@ -35,7 +35,6 @@ import {
   paintColor,
   sectionColorKey,
 } from "./resume-document";
-import { paginateResume } from "./resume-pagination";
 
 export async function makeResumeDocx(
   resume: ResumeDocumentData,
@@ -492,22 +491,4 @@ export function downloadResume(blob: Blob, name: string) {
   anchor.href = url;
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-export function printResume(
-  source: HTMLElement,
-  page?: ResumeFormatting["page"],
-) {
-  const printable = document.createElement("div");
-  printable.className = "rg-print";
-  const paper = resumePageDimensions(page);
-  const sizing = document.createElement("style");
-  sizing.textContent =
-    "@page { size: " + paper.width + "mm " + paper.height + "mm; margin: 0; }";
-  printable.append(sizing, ...paginateResume(source));
-  document.body.appendChild(printable);
-  function clear() {
-    printable.remove();
-  }
-  window.addEventListener("afterprint", clear, { once: true });
-  window.print();
 }

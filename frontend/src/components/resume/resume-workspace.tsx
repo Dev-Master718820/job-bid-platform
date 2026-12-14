@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   AtsResult,
   BidResponse,
@@ -54,7 +54,7 @@ import { ResumeDocument } from "./resume-document";
 import { ResumeEditor } from "./resume-editor";
 import { useSavedTemplates } from "./use-saved-templates";
 import type { SavedResumeTemplate } from "./resume-template-import";
-import { paginateResume } from "./resume-pagination";
+import { paginateResume, renderResumePages } from "./resume-pagination";
 import { TemplateGallery } from "./template-gallery";
 import { ResumeJsonEditor } from "./resume-json-editor";
 import { readResumeJson, useResumeJson } from "./use-resume-json";
@@ -126,7 +126,14 @@ export function ResumeWorkspace() {
   });
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [working, setWorking] = useState<
-    "generate" | "analysis" | "docx" | "import" | "apply" | "extract" | null
+    | "generate"
+    | "analysis"
+    | "docx"
+    | "pdf"
+    | "import"
+    | "apply"
+    | "extract"
+    | null
   >(null);
   const busy = useRef(false);
   const [error, setError] = useState("");
@@ -135,7 +142,8 @@ export function ResumeWorkspace() {
   const [pagesOpen, setPagesOpen] = useState(false);
   const [applyError, setApplyError] = useState("");
   const [bidId, setBidId] = useState("");
-  const doc = useRef<HTMLDivElement>(null);
+  const resumeSource = useRef<HTMLDivElement>(null);
+  const previewPages = useRef<HTMLDivElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
   const templateInput = useRef<HTMLInputElement>(null);
   const previewViewport = useRef<HTMLDivElement>(null);
@@ -513,12 +521,25 @@ export function ResumeWorkspace() {
     });
   }
   function exportPdf() {
-    void run("docx", async () => {
-      validatedResume();
-      const { printResume } = await import("./resume-export");
-      const documentNode = doc.current?.firstElementChild;
-      if (documentNode instanceof HTMLElement)
-        printResume(documentNode, format.page);
+    void run("pdf", async () => {
+      const content = validatedResume();
+      const pages = [
+        ...(previewPages.current?.querySelectorAll<HTMLElement>(
+          ".rg-doc-page",
+        ) ?? []),
+      ];
+      if (!pages.length)
+        throw Error(
+          "The resume preview is still loading. Try again in a moment.",
+        );
+      const [{ makeResumePdf }, { downloadResume }] = await Promise.all([
+        import("./resume-pdf"),
+        import("./resume-export"),
+      ]);
+      downloadResume(
+        await makeResumePdf(pages, paper, content.name),
+        `${filename(content.name)}.pdf`,
+      );
     });
   }
   function exportJson(formatOnly: boolean) {
@@ -566,21 +587,27 @@ export function ResumeWorkspace() {
       setApplyError,
     );
   }
+  useLayoutEffect(() => {
+    const source = resumeSource.current?.firstElementChild;
+    if (source instanceof HTMLElement && previewPages.current)
+      renderResumePages(previewPages.current, paginateResume(source));
+  }, [resume, format]);
   const showPages = useCallback(
     (element: HTMLDivElement | null) => {
-      const source = doc.current?.firstElementChild;
-      if (element && source instanceof HTMLElement) {
-        const pages = paginateResume(source);
-        element.replaceChildren(...pages);
-        const observer = new ResizeObserver(([entry]) => {
-          element.style.setProperty(
-            "--rg-page-zoom",
-            String(Math.min(0.85, entry.contentRect.width / mediaWidth)),
-          );
-        });
-        observer.observe(element);
-        return () => observer.disconnect();
-      }
+      if (!element || !previewPages.current) return;
+      const pages = [...previewPages.current.querySelectorAll(".rg-doc-page")];
+      renderResumePages(
+        element,
+        pages.map((page) => page.cloneNode(true) as HTMLElement),
+      );
+      const observer = new ResizeObserver(([entry]) => {
+        element.style.setProperty(
+          "--rg-page-zoom",
+          String(Math.min(1, entry.contentRect.width / mediaWidth)),
+        );
+      });
+      observer.observe(element);
+      return () => observer.disconnect();
     },
     [mediaWidth],
   );
@@ -595,7 +622,8 @@ export function ResumeWorkspace() {
             disabled={!actionsReady}
             onClick={exportPdf}
           >
-            <ArrowDownToLine size={16} /> PDF
+            <ArrowDownToLine size={16} />{" "}
+            {working === "pdf" ? "Preparing PDF…" : "PDF"}
           </Button>
           <Button
             flavor="secondary"
@@ -629,6 +657,11 @@ export function ResumeWorkspace() {
           Resume saved with its Applied bid.{" "}
           <Link href="/job-tracker">Open Job Tracker</Link>
         </p>
+      )}
+      {nameReady && (
+        <div hidden ref={resumeSource}>
+          <ResumeDocument resume={resume} format={format} />
+        </div>
       )}
       <div className="rg-grid">
         <div className="rg-controls">
@@ -942,14 +975,17 @@ export function ResumeWorkspace() {
             </Button>
           </div>
           <div className="rg-preview-frame" ref={resizePreview}>
-            <div
-              ref={doc}
-              className="rg-preview-sheet"
-              style={{ zoom: scale, width: paper.width + "mm" }}
-            >
-              {nameReady ? (
-                <ResumeDocument resume={resume} format={format} />
-              ) : (
+            {nameReady ? (
+              <div
+                ref={previewPages}
+                className="rg-preview-sheet"
+                style={{ zoom: scale, width: paper.width + "mm" }}
+              />
+            ) : (
+              <div
+                className="rg-preview-sheet"
+                style={{ zoom: scale, width: paper.width + "mm" }}
+              >
                 <div
                   className="rg-empty-preview"
                   style={{ minHeight: paper.height + "mm" }}
@@ -963,8 +999,8 @@ export function ResumeWorkspace() {
                     editing.
                   </p>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
           <div className="rg-preview-foot rg-row">
             {format.page?.size ?? "A4"}
