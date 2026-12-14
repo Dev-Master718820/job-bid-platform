@@ -126,6 +126,18 @@ export function LayoutEditor({
     change({ ...format, bullets: { ...bullets, ...next } });
   return (
     <>
+      <fieldset className="rg-group">
+        <legend>Header</legend>
+        <Select
+          label="Header alignment"
+          value={typography.headerAlign ?? ""}
+          options={["", "left", "center", "right"]}
+          change={(headerAlign) =>
+            updateType({ headerAlign: headerAlign || undefined })
+          }
+          display={(value) => (value ? title(value) : "Template default")}
+        />
+      </fieldset>
       <details className="rg-format-group" open>
         <summary>Page &amp; layout</summary>
         <div className="rg-format-fields">
@@ -239,15 +251,6 @@ export function LayoutEditor({
             max={20}
             step={0.25}
             change={(bodySize) => updateType({ bodySize })}
-          />
-          <Select
-            label="Header alignment"
-            value={typography.headerAlign ?? ""}
-            options={["", "left", "center", "right"]}
-            change={(headerAlign) =>
-              updateType({ headerAlign: headerAlign || undefined })
-            }
-            display={(value) => (value ? title(value) : "Template default")}
           />
           <Select
             label="Body alignment"

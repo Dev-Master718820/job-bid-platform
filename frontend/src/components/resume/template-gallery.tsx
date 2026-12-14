@@ -5,9 +5,10 @@ import {
   defaultResumeFormatting,
   resumeTemplateCatalog,
 } from "@job-bid/shared";
-import { ArrowRight, MoreHorizontal } from "lucide-react";
+import { ArrowRight, MoreHorizontal, Upload } from "lucide-react";
 import { Button, DialogFrame } from "@/components/ui/primitives";
 import { ResumeDocument } from "./resume-document";
+import type { SavedResumeTemplate } from "./resume-template-import";
 
 const templateSample: ResumeDocumentData = {
   name: "Jordan Lee",
@@ -90,10 +91,24 @@ export function TemplateGallery({
   current,
   select,
   resume,
+  imported,
+  selectedId,
+  busy,
+  onImport,
+  apply,
+  open,
+  remove,
 }: {
-  current: ResumeFormatting["template"];
+  current?: ResumeFormatting["template"];
   select: (id: ResumeFormatting["template"]) => void;
   resume: ResumeDocumentData;
+  imported: SavedResumeTemplate[];
+  selectedId?: string;
+  busy: boolean;
+  onImport: () => void;
+  apply: (template: SavedResumeTemplate) => void;
+  open: (template: SavedResumeTemplate) => void;
+  remove: (template: SavedResumeTemplate) => void;
 }) {
   const [category, setCategory] = useState("All");
   const [preview, setPreview] = useState<
@@ -101,6 +116,59 @@ export function TemplateGallery({
   >(null);
   return (
     <div className="rg-editor-body">
+      <section
+        className="rg-imported-templates"
+        aria-labelledby="rg-saved-templates"
+      >
+        <div className="rg-row rg-wrap">
+          <h3 id="rg-saved-templates">Saved templates</h3>
+          <Button flavor="secondary" disabled={busy} onClick={onImport}>
+            <Upload size={16} /> Import template
+          </Button>
+        </div>
+        <p className="rg-help">
+          Import a text-based PDF, Word document (.docx), or template JSON. PDF
+          and Word imports rebuild editable content and approximate the original
+          design. Templates are saved in this browser.
+        </p>
+        {imported.length > 0 && (
+          <ul className="rg-saved-list">
+            {imported.map((item) => (
+              <li key={item.id} className="rg-template-card">
+                <h3>{item.name}</h3>
+                <div className="rg-row rg-wrap">
+                  <Button
+                    flavor="secondary"
+                    disabled={busy || item.id === selectedId}
+                    onClick={() => apply(item)}
+                  >
+                    {item.id === selectedId
+                      ? "Formatting applied"
+                      : "Apply formatting"}
+                  </Button>
+                  {item.resume && (
+                    <Button
+                      flavor="secondary"
+                      disabled={busy}
+                      onClick={() => open(item)}
+                    >
+                      Open imported resume
+                    </Button>
+                  )}
+                  <Button
+                    flavor="ghost"
+                    disabled={busy}
+                    aria-label={`Remove ${item.name}`}
+                    onClick={() => remove(item)}
+                  >
+                    Remove
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <div className="rg-row rg-wrap rg-template-filters">
         {categories.map((value) => (
           <button

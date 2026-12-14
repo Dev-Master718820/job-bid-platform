@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { AppearanceSettings } from "@/components/layout/appearance-settings";
 import { Brand } from "@/components/layout/brand";
 
 export default function AuthLayout({ children }: { children: ReactNode }) {
@@ -14,6 +15,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
         </div>
       </div>
       <section className="auth-main">
+        <AppearanceSettings className="auth-appearance" />
         <div className="auth-mobile-brand">
           <Brand />
         </div>

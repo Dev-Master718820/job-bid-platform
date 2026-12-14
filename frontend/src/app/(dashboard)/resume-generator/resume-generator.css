@@ -1085,6 +1085,9 @@
   margin: 10px 14px 0;
 }
 .rg-code-host {
+  --rg-json-key: #214e87;
+  --rg-json-string: #8d2941;
+  --rg-json-value: #523894;
   min-width: 0;
   border: 1px solid var(--rg-border);
   border-radius: 9px;
@@ -1230,4 +1233,174 @@
     max-height: max(320px, calc(100dvh - 190px));
     min-height: min(540px, max(320px, calc(100dvh - 190px)));
   }
+}
+
+.rg-preview-toolbar {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.rg-preview-toolbar button {
+  min-height: 34px;
+}
+.rg-preview-toolbar output {
+  min-width: 44px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+.rg-preview-toolbar button[aria-pressed="true"] {
+  background: var(--blue-tint);
+  color: var(--accent-ink);
+}
+.rg-preview-frame {
+  height: clamp(440px, 68dvh, 820px);
+  min-height: 0;
+  max-height: none;
+  justify-content: safe center;
+}
+.rg-doc,
+.rg-empty-preview {
+  color-scheme: light;
+}
+.rg-doc[data-header-alignment] .rg-doc-header {
+  grid-template-columns: minmax(0, 1fr);
+}
+.rg-workspace {
+  --rg-ink: var(--ink);
+  --rg-muted: var(--muted);
+  --rg-border: var(--border);
+  --rg-blue: var(--accent-ink);
+}
+.rg-card,
+.rg-tabs button,
+.rg-preview-bar,
+.rg-template-card,
+.rg-template-filters button,
+.rg-presets button,
+.rg-code-host,
+.rg-color-field input[type="color"] {
+  background: var(--surface);
+}
+.rg-mode,
+.rg-entry,
+.rg-json-example,
+.rg-code-host .cm-gutters {
+  background: var(--surface-soft);
+}
+.rg-mode button[aria-pressed="true"],
+.rg-tabs button[aria-pressed="true"],
+.rg-template-filters button[aria-pressed="true"],
+.rg-preview-bar > span {
+  background: var(--blue-tint);
+  color: var(--accent-ink);
+}
+:root[data-theme="dark"]
+  :is(.rg-preview-frame, .rg-gallery-preview, .rg-template-thumb) {
+  background: #26344d;
+}
+:root[data-theme="dark"]
+  :is(
+    .rg-template-meta,
+    .rg-template-preview-tools p,
+    .rg-ats-detail summary small,
+    .rg-keywords small,
+    .rg-recommendation
+  ) {
+  color: var(--muted);
+}
+:root[data-theme="dark"]
+  :is(.rg-template-filters button, .rg-ats-detail summary strong) {
+  color: var(--ink);
+}
+:root[data-theme="dark"] :is(.rg-success, .rg-compatible) {
+  background: var(--success-surface);
+  color: var(--success-ink);
+}
+:root[data-theme="dark"]
+  :is(.rg-warning, .rg-creative, .rg-keywords-partial .rg-keyword) {
+  background: #493b27;
+  color: #ffdaa2;
+  border-color: #765c37;
+}
+:root[data-theme="dark"] .rg-keyword {
+  background: var(--danger-surface);
+  color: var(--danger);
+}
+:root[data-theme="dark"] .rg-keywords-matched .rg-keyword {
+  background: var(--success-surface);
+  color: var(--success-ink);
+}
+:root[data-theme="dark"] .rg-score-hero {
+  background: var(--surface-soft);
+  border-color: var(--border);
+  --score: #92b4ff;
+}
+:root[data-theme="dark"] .rg-score-green {
+  --score: #8ee1bb;
+}
+:root[data-theme="dark"] .rg-score-orange {
+  --score: #ffd09a;
+}
+:root[data-theme="dark"] .rg-score-red {
+  --score: #ffb6c4;
+}
+:root[data-theme="dark"] .rg-score-ring svg {
+  stroke: #445574;
+}
+:root[data-theme="dark"] .rg-code-host {
+  --rg-json-key: #9ac9fd;
+  --rg-json-string: #f1b1b5;
+  --rg-json-value: #cfb5ff;
+}
+:root[data-theme="dark"]
+  .rg-code-host
+  :is(.cm-activeLine, .cm-activeLineGutter) {
+  background: #2b3953;
+}
+:root[data-theme="dark"] .rg-code-host .cm-content {
+  caret-color: var(--ink);
+}
+:root[data-theme="dark"] .rg-code-host .cm-cursor {
+  border-color: var(--ink);
+}
+:root[data-theme="dark"]
+  .rg-code-host
+  :is(.cm-panels, .cm-panel input, .cm-panel button) {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--border);
+}
+:root[data-theme="dark"] .rg-code-host .cm-selectionBackground {
+  background: #43609d !important;
+}
+
+.rg-imported-templates {
+  display: grid;
+  gap: 0.65rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border);
+}
+.rg-imported-templates > .rg-row {
+  justify-content: space-between;
+}
+.rg-imported-templates h3,
+.rg-imported-templates p {
+  margin: 0;
+}
+.rg-saved-list {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rg-saved-list .rg-template-card {
+  display: grid;
+  gap: 0.55rem;
+  overflow-wrap: anywhere;
 }

@@ -599,3 +599,135 @@ test("formats a resume and uses the selected layout and paper size in exports", 
     /\/MediaBox\s*\[0\s+0\s+792(?:\.\d+)?\s+612(?:\.\d+)?\]/,
   );
 });
+
+test("imports a Word template and a text PDF into saved editable templates", async ({
+  page,
+}) => {
+  await openResumeGenerator(page);
+  await page.getByRole("button", { name: "Sample", exact: true }).click();
+  await page.getByRole("button", { name: "Format", exact: true }).click();
+  await page
+    .getByRole("combobox", { name: "Header alignment", exact: true })
+    .selectOption("right");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "DOCX", exact: true }).click();
+  const docx = readFileSync((await (await download).path())!);
+
+  await page.evaluate(() => {
+    window.print = () => {};
+  });
+  await page.getByRole("button", { name: "PDF", exact: true }).click();
+  await expect(page.locator(".rg-print .rg-doc-page")).toHaveCount(1);
+  await page.emulateMedia({ media: "print" });
+  const pdf = await page.pdf({
+    printBackground: true,
+    preferCSSPageSize: true,
+  });
+  await page.emulateMedia({ media: "screen" });
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+
+  const templates = page.getByRole("button", {
+    name: "Templates",
+    exact: true,
+  });
+  const source = page.locator('input[aria-label="Template source file"]');
+  const preview = page.getByRole("region", { name: "Resume preview" });
+  const confirm = page.waitForEvent("dialog").then((dialog) => dialog.accept());
+  await templates.click();
+  await expect(
+    page.getByRole("button", { name: "Import template" }),
+  ).toBeVisible();
+  await source.setInputFiles({
+    name: "Word example.docx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    buffer: docx,
+  });
+  await confirm;
+  await expect(preview.locator(".rg-doc")).toHaveAttribute(
+    "data-header-alignment",
+    "right",
+  );
+  await expect(
+    preview.getByRole("heading", { name: "John Smith" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Word example", exact: true }),
+  ).toBeVisible();
+
+  await page.reload();
+  await templates.click();
+  const savedWord = page.getByRole("listitem").filter({
+    has: page.getByRole("heading", { name: "Word example", exact: true }),
+  });
+  await savedWord.getByRole("button", { name: "Apply formatting" }).click();
+  await expect(preview.getByText("Your resume will appear here")).toBeVisible();
+  await savedWord.getByRole("button", { name: "Open imported resume" }).click();
+  await expect(
+    preview.getByRole("heading", { name: "John Smith" }),
+  ).toBeVisible();
+
+  await page.reload();
+  await templates.click();
+  await source.setInputFiles({
+    name: "PDF example.pdf",
+    mimeType: "application/pdf",
+    buffer: pdf,
+  });
+  await expect(
+    page.getByRole("heading", { name: "PDF example", exact: true }),
+  ).toBeVisible();
+  await expect(
+    preview.getByRole("heading", { name: "John Smith" }),
+  ).toBeVisible();
+  await expect(
+    preview.getByText("TypeScript", { exact: false }).first(),
+  ).toBeVisible();
+});
+
+test("fits and zooms the preview and persists platform appearance", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/signin");
+  const root = page.locator("html");
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await page.getByRole("button", { name: "Appearance settings" }).click();
+  const appearance = page.getByRole("dialog", { name: "Appearance" });
+  await appearance.getByRole("button", { name: "Bright" }).click();
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await appearance.getByRole("button", { name: "Teal accent" }).click();
+  await page.keyboard.press("Escape");
+  await openResumeGenerator(page);
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await expect
+    .poll(() =>
+      root.evaluate((element) =>
+        element.style.getPropertyValue("--accent-color"),
+      ),
+    )
+    .toBe("#067966");
+  await page.getByRole("button", { name: "Appearance settings" }).click();
+  await appearance.getByRole("button", { name: "Dark" }).click();
+  await expect(page.locator(".app-header")).toHaveCSS(
+    "background-color",
+    "rgb(27, 38, 59)",
+  );
+  await appearance.getByRole("button", { name: "System" }).click();
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Sample", exact: true }).click();
+
+  const zoom = page.getByRole("group", { name: "Resume preview zoom" });
+  const fit = zoom.getByRole("button", { name: "Fit page" });
+  const percentage = zoom.locator("output");
+  const initial = Number.parseInt(await percentage.innerText(), 10);
+  await zoom.getByRole("button", { name: "Zoom in" }).click();
+  await expect(percentage).toHaveText(`${initial + 10}%`);
+  await zoom.getByRole("button", { name: "Zoom out" }).click();
+  await expect(percentage).toHaveText(`${initial}%`);
+  await fit.click();
+  await expect(fit).toHaveAttribute("aria-pressed", "true");
+  await expect(percentage).toHaveText(`${initial}%`);
+});

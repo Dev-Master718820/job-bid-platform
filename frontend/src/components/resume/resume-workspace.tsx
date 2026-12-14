@@ -32,6 +32,9 @@ import {
   ClipboardCheck,
   FileText,
   LayoutTemplate,
+  Maximize2,
+  Minus,
+  Plus,
   Braces,
   Palette,
   PanelTop,
@@ -49,6 +52,8 @@ import { AtsPanel } from "./ats-panel";
 import { ColorEditor } from "./color-editor";
 import { ResumeDocument } from "./resume-document";
 import { ResumeEditor } from "./resume-editor";
+import { useSavedTemplates } from "./use-saved-templates";
+import type { SavedResumeTemplate } from "./resume-template-import";
 import { paginateResume } from "./resume-pagination";
 import { TemplateGallery } from "./template-gallery";
 import { ResumeJsonEditor } from "./resume-json-editor";
@@ -92,6 +97,9 @@ function errorText(error: unknown, fallback: string) {
 export function ResumeWorkspace() {
   const account = useAccount();
   const client = useQueryClient();
+  const { templates: savedTemplates, save: saveTemplate } = useSavedTemplates(
+    account.id,
+  );
   const [profileId, setProfileId] = useState("");
   const [loadedProfile, setLoadedProfile] = useState("");
   const [resume, setResume] = useState<ResumeDocumentData>(emptyResume);
@@ -130,15 +138,22 @@ export function ResumeWorkspace() {
   const doc = useRef<HTMLDivElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
   const templateInput = useRef<HTMLInputElement>(null);
-  const [scale, setScale] = useState(0.7);
+  const previewViewport = useRef<HTMLDivElement>(null);
+  const [fitScale, setFitScale] = useState(0.7);
+  const [zoom, setZoom] = useState<number | null>(null);
+  const scale = zoom ?? fitScale;
   const profile = useQuery({
     queryKey: ["resume-profile", profileId],
     queryFn: () => api.data<Profile>(`/profiles/${profileId}`),
     enabled: !!profileId,
   });
   const template = templateById(format.template);
+  const selectedTemplate = savedTemplates.find(
+    (item) => JSON.stringify(item.format) === JSON.stringify(format),
+  );
   const paper = resumePageDimensions(format.page);
   const mediaWidth = (paper.width * 96) / 25.4;
+  const mediaHeight = (paper.height * 96) / 25.4;
   const columnLayout = resumeColumns(template.layout, format.page);
   const signature = useMemo(
     () =>
@@ -252,16 +267,30 @@ export function ResumeWorkspace() {
   const resizePreview = useCallback(
     (element: HTMLDivElement | null) => {
       if (!element) return;
-      const observer = new ResizeObserver(([entry]) =>
-        setScale(
-          Math.max(0.24, Math.min(1, entry.contentRect.width / mediaWidth)),
-        ),
-      );
+      previewViewport.current = element;
+      const observer = new ResizeObserver(([entry]) => {
+        const { width, height } = entry.contentRect;
+        setFitScale(Math.min(1, width / mediaWidth, height / mediaHeight));
+      });
       observer.observe(element);
-      return () => observer.disconnect();
+      return () => {
+        observer.disconnect();
+        previewViewport.current = null;
+      };
     },
-    [mediaWidth],
+    [mediaWidth, mediaHeight],
   );
+  function stepZoom(direction: number) {
+    const next = Math.max(
+      0.1,
+      Math.min(2, Math.round((scale + direction * 0.1) * 100) / 100),
+    );
+    setZoom(next);
+  }
+  function fitPreview() {
+    setZoom(null);
+    previewViewport.current?.scrollTo({ top: 0, left: 0 });
+  }
   async function run(
     kind: NonNullable<typeof working>,
     task: () => Promise<void>,
@@ -377,26 +406,70 @@ export function ResumeWorkspace() {
         ?.focus({ preventScroll: true });
     });
   }
-  async function importFile(file: File, formatOnly: boolean) {
+  async function importResumeJson(file: File) {
     if (file.size > 262144)
       throw Error("Choose a JSON file smaller than 256 KB.");
     if (!/\.json$/i.test(file.name)) throw Error("Choose a .json file.");
-    const text = await file.text();
-    if (formatOnly) {
-      const source: unknown = JSON.parse(text);
-      changeFormat(migrateResumeFormatting(source));
-      setTab("format");
-      return;
-    }
-    const imported = readResumeJson(text);
+    const imported = readResumeJson(await file.text());
     if (
       (resume.name.trim() || json.value) &&
       !window.confirm("Replace the current resume with this JSON file?")
     )
       return;
     replaceResume(imported);
+    setLoadedProfile("");
     setJsonFilename(file.name);
     setTab("json");
+  }
+
+  function loadTemplateResume(item: SavedResumeTemplate) {
+    if (!item.resume) return;
+    replaceResume(item.resume);
+    setLoadedProfile("");
+    setJsonFilename(item.name + ".json");
+  }
+
+  async function importTemplate(file: File) {
+    const { importResumeTemplate } = await import("./resume-template-import");
+    const item = await importResumeTemplate(file);
+    saveTemplate((previous) => [...previous, item]);
+    if (
+      item.resume &&
+      (!(resume.name.trim() || json.value) ||
+        window.confirm(
+          "Load the imported resume in place of your current draft? Your imported template is already saved.",
+        ))
+    ) {
+      loadTemplateResume(item);
+      changeFormat(item.format);
+    } else if (!item.resume) {
+      changeFormat(item.format);
+    }
+    setTab("templates");
+    toast.success("Template saved to this browser.");
+  }
+
+  function openTemplate(item: SavedResumeTemplate) {
+    if (
+      (resume.name.trim() || json.value) &&
+      !window.confirm("Replace the current draft with the imported resume?")
+    )
+      return;
+    loadTemplateResume(item);
+    changeFormat(item.format);
+    setTab("content");
+  }
+
+  function removeTemplate(item: SavedResumeTemplate) {
+    if (
+      !window.confirm(
+        `Remove "${item.name}" from this browser’s saved templates?`,
+      )
+    )
+      return;
+    void run("import", async () =>
+      saveTemplate((previous) => previous.filter(({ id }) => id !== item.id)),
+    );
   }
 
   function loadBid() {
@@ -704,18 +777,19 @@ export function ResumeWorkspace() {
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   event.target.value = "";
-                  if (file) void run("import", () => importFile(file, false));
+                  if (file) void run("import", () => importResumeJson(file));
                 }}
               />
               <input
                 ref={templateInput}
                 type="file"
-                accept=".json,application/json"
+                accept=".pdf,.docx,.json"
+                aria-label="Template source file"
                 hidden
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   event.target.value = "";
-                  if (file) void run("import", () => importFile(file, true));
+                  if (file) void run("import", () => importTemplate(file));
                 }}
               />
               <RecordPicker<BidResponse>
@@ -777,7 +851,14 @@ export function ResumeWorkspace() {
             />
             {tab === "templates" && (
               <TemplateGallery
-                current={format.template}
+                current={selectedTemplate ? undefined : format.template}
+                imported={savedTemplates}
+                selectedId={selectedTemplate?.id}
+                busy={!!working}
+                onImport={() => templateInput.current?.click()}
+                apply={(item) => changeFormat(item.format)}
+                open={openTemplate}
+                remove={removeTemplate}
                 resume={resume}
                 select={(id) => changeFormat(defaultResumeFormatting(id))}
               />
@@ -823,7 +904,42 @@ export function ResumeWorkspace() {
               <PanelTop size={18} />
               <h2>Live preview</h2>
             </div>
-            <span>{template.name}</span>
+            <span>{selectedTemplate?.name ?? template.name}</span>
+          </div>
+          <div
+            className="rg-preview-toolbar"
+            role="group"
+            aria-label="Resume preview zoom"
+          >
+            <Button
+              flavor="ghost"
+              className="icon-button"
+              aria-label="Zoom out"
+              title="Zoom out"
+              disabled={scale <= 0.1}
+              onClick={() => stepZoom(-1)}
+            >
+              <Minus size={16} />
+            </Button>
+            <output aria-label="Zoom level">{Math.round(scale * 100)}%</output>
+            <Button
+              flavor="ghost"
+              className="icon-button"
+              aria-label="Zoom in"
+              title="Zoom in"
+              disabled={scale >= 2}
+              onClick={() => stepZoom(1)}
+            >
+              <Plus size={16} />
+            </Button>
+            <Button
+              flavor="ghost"
+              aria-label="Fit page"
+              aria-pressed={zoom === null}
+              onClick={fitPreview}
+            >
+              <Maximize2 size={15} /> Fit
+            </Button>
           </div>
           <div className="rg-preview-frame" ref={resizePreview}>
             <div

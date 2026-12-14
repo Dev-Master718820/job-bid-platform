@@ -22,6 +22,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
+import { AppearanceSettings } from "./appearance-settings";
 import { Brand } from "./brand";
 import { Button, cn } from "@/components/ui/primitives";
 import { browserAuth } from "@/lib/supabase/browser";
@@ -164,41 +165,44 @@ export function AppShell({
               </Button>
               <span>{title}</span>
             </div>
-            <Dropdown.Root>
-              <Dropdown.Trigger asChild>
-                <Button
-                  flavor="ghost"
-                  className="account-trigger"
-                  aria-label="Account menu"
-                >
-                  <span className="avatar">{initials}</span>
-                  <span className="account-label">
-                    <strong>{account.name}</strong>
-                    <small>{account.role}</small>
-                  </span>
-                  <ChevronDown size={15} className="muted" />
-                </Button>
-              </Dropdown.Trigger>
-              <Dropdown.Portal>
-                <Dropdown.Content
-                  className="dropdown"
-                  align="end"
-                  sideOffset={8}
-                >
-                  <Dropdown.Label className="dropdown-label">
-                    {account.email}
-                  </Dropdown.Label>
-                  <Dropdown.Separator className="dropdown-separator" />
-                  <Dropdown.Item
-                    className="dropdown-item"
-                    disabled={signingOut}
-                    onSelect={() => void signOut()}
+            <div className="header-actions">
+              <AppearanceSettings />
+              <Dropdown.Root>
+                <Dropdown.Trigger asChild>
+                  <Button
+                    flavor="ghost"
+                    className="account-trigger"
+                    aria-label="Account menu"
                   >
-                    <LogOut size={16} /> Sign out
-                  </Dropdown.Item>
-                </Dropdown.Content>
-              </Dropdown.Portal>
-            </Dropdown.Root>
+                    <span className="avatar">{initials}</span>
+                    <span className="account-label">
+                      <strong>{account.name}</strong>
+                      <small>{account.role}</small>
+                    </span>
+                    <ChevronDown size={15} className="muted" />
+                  </Button>
+                </Dropdown.Trigger>
+                <Dropdown.Portal>
+                  <Dropdown.Content
+                    className="dropdown"
+                    align="end"
+                    sideOffset={8}
+                  >
+                    <Dropdown.Label className="dropdown-label">
+                      {account.email}
+                    </Dropdown.Label>
+                    <Dropdown.Separator className="dropdown-separator" />
+                    <Dropdown.Item
+                      className="dropdown-item"
+                      disabled={signingOut}
+                      onSelect={() => void signOut()}
+                    >
+                      <LogOut size={16} /> Sign out
+                    </Dropdown.Item>
+                  </Dropdown.Content>
+                </Dropdown.Portal>
+              </Dropdown.Root>
+            </div>
           </header>
           <main id="main-content" className="app-content">
             {children}

@@ -3,11 +3,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { useTheme } from "next-themes";
 import { Toaster } from "sonner";
 import { ApiError } from "@/lib/api/client";
 import { browserAuth } from "@/lib/supabase/browser";
 
 export function QueryProvider({ children }: { children: ReactNode }) {
+  const { resolvedTheme } = useTheme();
   const [client] = useState(
     () =>
       new QueryClient({
@@ -38,7 +40,12 @@ export function QueryProvider({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={client}>
       {children}
-      <Toaster richColors closeButton position="bottom-right" />
+      <Toaster
+        theme={resolvedTheme === "dark" ? "dark" : "light"}
+        richColors
+        closeButton
+        position="bottom-right"
+      />
     </QueryClientProvider>
   );
 }

@@ -2,6 +2,8 @@
 
 import { basicSetup } from "codemirror";
 import { json } from "@codemirror/lang-json";
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { tags } from "@lezer/highlight";
 import { setDiagnostics } from "@codemirror/lint";
 import { redo, undo } from "@codemirror/commands";
 import { openSearchPanel } from "@codemirror/search";
@@ -29,6 +31,14 @@ import { sampleResumeJson } from "@job-bid/shared";
 import type { ResumeJsonIssue } from "./use-resume-json";
 
 const sync = Annotation.define<boolean>();
+const jsonHighlight = syntaxHighlighting(
+  HighlightStyle.define([
+    { tag: tags.propertyName, color: "var(--rg-json-key)" },
+    { tag: tags.string, color: "var(--rg-json-string)" },
+    { tag: [tags.number, tags.bool, tags.null], color: "var(--rg-json-value)" },
+    { tag: tags.invalid, color: "var(--danger)" },
+  ]),
+);
 const example = JSON.stringify(sampleResumeJson, null, 2);
 
 export function ResumeJsonEditor({
@@ -72,6 +82,7 @@ export function ResumeJsonEditor({
         extensions: [
           basicSetup,
           json(),
+          jsonHighlight,
           EditorState.allowMultipleSelections.of(false),
           EditorView.contentAttributes.of({
             "aria-label": "Resume JSON editor",
