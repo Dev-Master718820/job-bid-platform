@@ -141,11 +141,15 @@ export function ResumeDocument({
     "--rg-border-radius": `${format.border.radius}px`,
     "--rg-border-style": format.border.style,
   } as CSSProperties;
-  const contact = [
+  const contact: { value?: string; icon: typeof Globe; href?: string }[] = [
     { value: resume.email, icon: Mail },
     { value: resume.phone, icon: Phone },
     { value: resume.location, icon: MapPin },
-    { value: resume.link, icon: Globe, href: resume.link },
+    ...[resume.link, resume.linkedin, resume.github].map((link) => ({
+      value: link,
+      icon: Globe,
+      href: link,
+    })),
   ];
   const sections = resume.sections.filter(
     (s) =>

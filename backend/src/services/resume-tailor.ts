@@ -1,5 +1,4 @@
 import OpenAI from "openai";
-import { Agent } from "undici";
 import { z } from "zod";
 import {
   defaultIllustrativeResumePrompt,
@@ -13,13 +12,8 @@ import {
   type ResumeGenerationResult,
 } from "@job-bid/shared";
 import { instructionsForResume } from "../prompts/resume-tailoring.prompt.js";
+import { resumeAiClient } from "./resume-ai-client.js";
 import { HttpError } from "../utils/http.js";
-
-const connection = {
-  dispatcher: new Agent({
-    connect: { autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 1500 },
-  }),
-};
 
 const text = z.string();
 const nullableCount = z.number().int().positive().nullable();
@@ -65,6 +59,8 @@ const outputSchema = z.strictObject({
     section_order: z.array(text),
     excluded_sections: z.array(text),
     omit_metrics: z.boolean(),
+    custom_skill_groups: z.boolean(),
+    excluded_credentials: z.array(text),
     max_pages: nullableCount,
   }),
 });
@@ -121,12 +117,25 @@ const emptyChecks: ModelOutput["checks"] = {
   section_order: [],
   excluded_sections: [],
   omit_metrics: false,
+  custom_skill_groups: false,
+  excluded_credentials: [],
   max_pages: null,
 };
 
 function readModelOutput(content: string, illustrative: boolean): ModelOutput {
   const envelope = modelEnvelope.parse(JSON.parse(content));
-  const checks = outputSchema.shape.checks.safeParse(envelope.checks);
+  const rawChecks = z
+    .record(z.string(), z.unknown())
+    .safeParse(envelope.checks);
+  const checks = outputSchema.shape.checks.safeParse(
+    rawChecks.success
+      ? {
+          custom_skill_groups: false,
+          excluded_credentials: [],
+          ...rawChecks.data,
+        }
+      : rawChecks.data,
+  );
   const warnings = Array.isArray(envelope.warnings)
     ? envelope.warnings.filter(
         (value): value is string => typeof value === "string",
@@ -181,26 +190,132 @@ function employmentEvidence(row: Profile["experience"][number] | undefined) {
 function preserveCredentials(
   draft: ModelResume,
   profile: Profile,
+  exclusions: string[],
+  excludedCredentials: string[],
 ): ModelResume {
+  const omitted = new Set(exclusions.map(normalize));
+  const excludesEducation = [
+    "education",
+    "academic background",
+    "academic history",
+  ].some((name) => omitted.has(name));
+  const excludesCertifications = [
+    "certification",
+    "certifications",
+    "credentials",
+    "professional certifications",
+  ].some((name) => omitted.has(name));
+  const credentials = new Set(excludedCredentials.map(normalize));
   const official = resumeFromProfile(profile)
     .sections.filter(
       (section) =>
-        (section.kind === "education" || section.kind === "certifications") &&
+        ((section.kind === "education" && !excludesEducation) ||
+          (section.kind === "certifications" && !excludesCertifications)) &&
         section.items.length,
     )
     .map((section) => ({
       ...section,
-      items: section.items.map((item) => ({ ...item, evidence: [] })),
+      items: section.items
+        .filter((item) => !credentials.has(normalize(item.title)))
+        .map((item) => ({ ...item, evidence: [] })),
     }));
-  const pending = new Map(official.map((section) => [section.kind, section]));
+  const pending = new Map(
+    official
+      .filter((section) => section.items.length)
+      .map((section) => [section.kind, section]),
+  );
   const sections = draft.sections.flatMap((section) => {
+    if (omitted.has(normalize(section.title)) || omitted.has(section.kind))
+      return [];
     if (section.kind !== "education" && section.kind !== "certifications")
       return [section];
     const saved = pending.get(section.kind);
     pending.delete(section.kind);
-    return saved ? [saved] : [];
+    return saved
+      ? [{ ...saved, title: section.title.trim() || saved.title }]
+      : [];
   });
-  return { ...draft, sections: [...sections, ...pending.values()] };
+  return {
+    ...draft,
+    summary:
+      omitted.has("summary") || omitted.has("professional summary")
+        ? ""
+        : draft.summary,
+    sections: [...sections, ...pending.values()],
+  };
+}
+
+const skillCategoryAliases: Record<string, string> = {
+  language: "Programming Languages",
+  languages: "Programming Languages",
+  "programming language": "Programming Languages",
+  "programming languages": "Programming Languages",
+  frontend: "Frontend",
+  "front end": "Frontend",
+  "frontend and full stack": "Frontend",
+  backend: "Backend",
+  "back end": "Backend",
+  database: "Databases",
+  databases: "Databases",
+  "databases and data modeling": "Databases",
+};
+
+const knownSkillCategories: Record<string, string> = {
+  "node.js": "Backend",
+  nodejs: "Backend",
+  express: "Backend",
+  "express.js": "Backend",
+  fastapi: "Backend",
+  django: "Backend",
+  "spring boot": "Backend",
+  react: "Frontend",
+  "react.js": "Frontend",
+  angular: "Frontend",
+  vue: "Frontend",
+  postgresql: "Databases",
+  mysql: "Databases",
+  mongodb: "Databases",
+  redis: "Databases",
+};
+
+function normalizeSkills(
+  draft: ModelResume,
+  customGroups: boolean,
+): ModelResume {
+  const seen = new Set<string>();
+  return {
+    ...draft,
+    sections: draft.sections.map((section) =>
+      section.kind !== "skills"
+        ? section
+        : {
+            ...section,
+            items: section.items.flatMap((item) => {
+              const embedded = /^([^:]+):\s+(.+)$/.exec(item.title);
+              const label = (
+                item.subtitle.trim() ||
+                embedded?.[1] ||
+                ""
+              ).replace(/:$/, "");
+              return (embedded?.[2] ?? item.title)
+                .split(/[,;]\s+/)
+                .flatMap((value) => {
+                  const title = value.trim();
+                  const key = normalize(title);
+                  if (!key || seen.has(key)) return [];
+                  seen.add(key);
+                  const subtitle =
+                    customGroups || !label
+                      ? label
+                      : (knownSkillCategories[key] ??
+                        skillCategoryAliases[normalize(label)] ??
+                        label);
+                  return [{ ...item, title, subtitle }];
+                });
+            }),
+          },
+    ),
+  };
 }
 
 function normalizeMonth(value: string) {
@@ -270,9 +385,11 @@ function repairIllustrativeResume(
       email: contact(email, draft.email, profile.email_address),
       phone: contact(phone, draft.phone, profile.phone_number),
       location: contact(location, draft.location, profile.address),
-      link: normalizedIncludes(prompt, draft.link)
-        ? contact(link, draft.link, draft.link)
-        : "",
+      link:
+        same(draft.link, profile.website_url ?? null) ||
+        normalizedIncludes(prompt, draft.link)
+          ? contact(link, draft.link, draft.link)
+          : "",
       sections,
     },
     warnings: [...warnings],
@@ -298,7 +415,11 @@ function validateFacts(
     issues.push(
       "Preserve the candidate's verified contact details or omit them.",
     );
-  if (output.link && !normalizedIncludes(userPrompt, output.link))
+  if (
+    output.link &&
+    !same(output.link, profile.website_url ?? null) &&
+    !normalizedIncludes(userPrompt, output.link)
+  )
     issues.push("Omit the unsupported contact link.");
   const documentedSkills = [
     ...profile.main_skills,
@@ -584,6 +705,9 @@ export async function tailorResume(
       education,
       certification,
       main_skills,
+      linkedin_url: profile.linkedin_url ?? null,
+      github_url: profile.github_url ?? null,
+      website_url: profile.website_url ?? null,
     },
     TARGET_JOB_DESCRIPTION: input.job_description ?? "",
   };
@@ -595,14 +719,7 @@ export async function tailorResume(
       "The selected profile and instructions exceed the generation limit. Reduce optional profile details or use a shorter prompt or job description.",
     );
 
-  const client = new OpenAI({
-    apiKey: config.key,
-    baseURL: "https://api.openai.com/v1",
-    logLevel: "off",
-    timeout: 55_000,
-    maxRetries: 0,
-    fetch: (url, options) => fetch(url, { ...options, ...connection }),
-  });
+  const client = resumeAiClient(config.key, 55_000);
   // The deadline covers model access verification and at most two generation calls.
   const signal = AbortSignal.timeout(100_000);
   let correction: string[] = [];
@@ -701,10 +818,30 @@ export async function tailorResume(
       const recovered = illustrative
         ? repairIllustrativeResume(output.resume, profile, prompt)
         : { resume: output.resume, warnings: [] };
-      const candidate = preserveCredentials(recovered.resume, profile);
+      const candidate = normalizeSkills(
+        preserveCredentials(
+          recovered.resume,
+          profile,
+          output.checks.excluded_sections,
+          output.checks.excluded_credentials,
+        ),
+        output.checks.custom_skill_groups,
+      );
+      const omitted = new Set(output.checks.excluded_sections.map(normalize));
+      const omitLinks = omitted.has("links") || omitted.has("contact links");
       const facts = validateFacts(candidate, profile, prompt, illustrative);
       const parsed = resumeDocumentSchema.safeParse({
         ...candidate,
+        link:
+          omitLinks || omitted.has("website") || omitted.has("portfolio")
+            ? ""
+            : candidate.link || profile.website_url || "",
+        ...(!omitLinks &&
+          !omitted.has("linkedin") &&
+          profile.linkedin_url && { linkedin: profile.linkedin_url }),
+        ...(!omitLinks &&
+          !omitted.has("github") &&
+          profile.github_url && { github: profile.github_url }),
         ...(illustrative && { draft_mode: "illustrative" }),
         sections: candidate.sections.map((section) => ({
           ...section,

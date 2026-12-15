@@ -643,6 +643,9 @@ test("keeps Tailor job details editable and carries them into the Applied bid", 
   await expect(dialog.getByLabel("Company")).toHaveValue(manualCompany);
   await expect(dialog.getByLabel("Role")).toHaveValue("Senior Engineer");
   await expect(dialog.getByLabel("Job URL (optional)")).toHaveValue(jobUrl);
+  await expect(dialog.getByLabel("Job description (optional)")).toHaveValue(
+    "Final description for the application.",
+  );
   const saved = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/v1/bids") &&
@@ -662,6 +665,22 @@ test("keeps Tailor job details editable and carries them into the Applied bid", 
   const row = page.getByRole("row").filter({
     has: page.getByRole("cell", { name: manualCompany, exact: true }),
   });
+  await row.getByRole("button", { name: "View description" }).click();
+  const savedDescription = page.getByRole("dialog", {
+    name: `Senior Engineer at ${manualCompany}`,
+  });
+  await expect(
+    savedDescription.getByText("Final description for the application."),
+  ).toBeVisible();
+  await savedDescription.getByRole("button", { name: "Close dialog" }).click();
+  await page.goto("/resume-generator");
+  await page
+    .getByRole("button", { name: "Tailor to a job", exact: true })
+    .click();
+  await expect(page.getByLabel("Custom generation prompt")).toHaveValue(
+    nextPrompt,
+  );
+  await page.goBack();
   await row
     .getByRole("button", { name: "Delete " + manualCompany + " bid" })
     .click();
@@ -759,6 +778,17 @@ test("formats a resume and uses the selected layout and paper size in exports", 
   expect(pdf.getPageCount()).toBe(1);
   expect(pdf.getPage(0).getWidth()).toBeCloseTo(792);
   expect(pdf.getPage(0).getHeight()).toBeCloseTo(612);
+  await page.reload();
+  await page.getByRole("button", { name: "Format", exact: true }).click();
+  await expect(
+    page.getByRole("combobox", { name: "Paper size", exact: true }),
+  ).toHaveValue("Letter");
+  await expect(
+    page.getByRole("combobox", { name: "Orientation", exact: true }),
+  ).toHaveValue("landscape");
+  await expect(
+    page.getByRole("combobox", { name: "Column layout", exact: true }),
+  ).toHaveValue("sidebar-left");
 });
 
 test("imports a Word template and a text PDF into saved editable templates", async ({

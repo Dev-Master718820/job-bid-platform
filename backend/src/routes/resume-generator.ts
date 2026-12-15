@@ -6,7 +6,7 @@ import {
 import type { endpointBinder } from "../controllers/endpoints.js";
 import type { Env } from "../config/env.js";
 import { readProfile } from "../repositories/workspace.js";
-import { analyzeResume } from "../services/ats-analysis.service.js";
+import { analyzeResumeWithAi } from "../services/ats-ai.service.js";
 import { tailorResume } from "../services/resume-tailor.js";
 import type { Profile } from "@job-bid/shared";
 import { getJobInformation } from "../services/job-extraction.js";
@@ -27,10 +27,13 @@ export function registerResumeGenerator(
       body: resumeRequestSchema,
     },
     async ({ context, body }) =>
-      analyzeResume(
+      analyzeResumeWithAi(
         body,
         body.profile_id
           ? ((await readProfile(context.db, body.profile_id)) as Profile)
+          : undefined,
+        env.resumeAi.key && env.resumeAi.model
+          ? { key: env.resumeAi.key, model: env.resumeAi.model }
           : undefined,
       ),
   );

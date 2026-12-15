@@ -5,9 +5,11 @@ import {
   resumeGenerationRequestSchema,
   resumeJobDescriptionLimit,
   resumePromptLimit,
+  resumeFromProfile,
   type Profile,
 } from "@job-bid/shared";
 import { tailorResume } from "../src/services/resume-tailor.js";
+import { analyzeResumeWithAi } from "../src/services/ats-ai.service.js";
 import { analyzeResume } from "../src/services/ats-analysis.service.js";
 
 const facts = [
@@ -600,7 +602,7 @@ describe("prompt-driven resume generation", () => {
     expect(
       result.resume.sections.find(({ kind }) => kind === "education")?.items[0],
     ).toMatchObject({
-      subtitle: "Pine College · Computer Science",
+      subtitle: "BS · Computer Science",
       from: "2015-09",
       to: "2019-06",
     });
@@ -664,12 +666,135 @@ describe("prompt-driven resume generation", () => {
       subtitle: "Databases",
     });
     expect(result.resume.sections[3].items[0]).toMatchObject({
-      title: education.degree,
-      subtitle: "Pine College · Computer Science",
+      title: education.school,
+      subtitle: "BS · Computer Science",
       from: education.from,
       to: education.to,
       location: education.location,
     });
+  });
+
+  it("honors explicit credential and link exclusions and consolidates default skill groups", async () => {
+    const draft = generated(facts.slice(0, 2), "Builds reliable services.");
+    draft.checks.excluded_sections = ["Education", "GitHub"];
+    draft.resume.sections[0].items = [
+      { ...emptyItem, title: "React", subtitle: "Frontend" },
+      { ...emptyItem, title: "Node.js", subtitle: "Frontend and Full Stack" },
+      { ...emptyItem, title: "REST APIs", subtitle: "Backend" },
+      { ...emptyItem, title: "Node.js", subtitle: "Backend" },
+    ];
+    mockProvider(draft);
+    const result = await tailorResume(
+      {
+        custom_prompt: "Omit Education and GitHub. Keep all other credentials.",
+        draft_mode: "illustrative",
+      },
+      {
+        ...profile,
+        linkedin_url: "https://www.linkedin.com/in/example",
+        github_url: "https://github.com/example",
+        education: [
+          {
+            school: "Pine College",
+            degree: "BS",
+            field: "Computer Science",
+            from: "2015-09",
+            to: "2019-06",
+            location: "",
+          },
+        ],
+        certification: [
+          {
+            certification_name: "AWS Certified Developer",
+            issued_date: "2023-11-15",
+          },
+        ],
+      },
+      choices,
+    );
+    expect(result.resume.linkedin).toBe("https://www.linkedin.com/in/example");
+    expect(result.resume.github).toBeUndefined();
+    expect(result.resume.sections.map(({ kind }) => kind)).toEqual([
+      "skills",
+      "experience",
+      "certifications",
+    ]);
+    expect(
+      result.resume.sections[0].items.map(({ title, subtitle }) => [
+        title,
+        subtitle,
+      ]),
+    ).toEqual([
+      ["React", "Frontend"],
+      ["Node.js", "Backend"],
+      ["REST APIs", "Backend"],
+    ]);
+  });
+
+  it("scores ATS with structured OpenAI assessments and labels a provider failure", async () => {
+    const category = {
+      score: 96,
+      explanation: "Substantial evidence",
+      suggestion: "Retain detail",
+    };
+    const assessment = {
+      quality_only: false,
+      categories: {
+        keyword_match: category,
+        skills_match: category,
+        experience_relevance: category,
+        requirement_coverage: category,
+        structure: category,
+      },
+      keywords: {
+        matched: [
+          {
+            term: "PostgreSQL",
+            type: "Databases",
+            priority: "required",
+            reason: "Present in Skills",
+          },
+        ],
+        partial: [],
+        missing: [],
+      },
+      recommendations: [],
+    };
+    const response = Response.json({
+      object: "response",
+      status: "completed",
+      output: [
+        {
+          type: "message",
+          content: [{ type: "output_text", text: JSON.stringify(assessment) }],
+        },
+      ],
+    });
+    const requests = mockProvider(
+      response,
+      Response.json(
+        { error: { message: "Provider unavailable" } },
+        { status: 503 },
+      ),
+    );
+    const resume = resumeFromProfile(profile);
+    const input = {
+      resume,
+      formatting: defaultResumeFormatting(),
+      job_description:
+        "Required: PostgreSQL experience building data systems with production services.",
+    };
+    const result = await analyzeResumeWithAi(input, profile, choices);
+    expect(result.scoring_method).toBe("openai");
+    expect(result.overall_score).toBe(96);
+    expect(result.keywords.matched).toEqual(assessment.keywords.matched);
+    expect(requests[0]).toMatchObject({ model: choices.model, store: false });
+    expect(JSON.parse(String(requests[0].input))).toMatchObject({
+      target_job: input.job_description,
+    });
+    const fallback = await analyzeResumeWithAi(input, profile, choices);
+    expect(fallback.scoring_method).toBe("rules");
+    expect(fallback.warnings[0]).toContain("OpenAI analysis was unavailable");
   });
 
   it("returns the failed document field after both attempts", async () => {

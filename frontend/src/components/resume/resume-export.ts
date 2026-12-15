@@ -182,7 +182,14 @@ export async function makeResumeDocx(
   const contact = [resume.email, resume.phone, resume.location]
     .filter(Boolean)
     .join(" · ");
-  if (contact || resume.link)
+  const links = [
+    ...new Set(
+      [resume.link, resume.linkedin, resume.github].filter(
+        (link): link is string => !!link,
+      ),
+    ),
+  ];
+  if (contact || links.length)
     body.push(
       new Paragraph({
         alignment: headerAlign,
@@ -190,20 +197,18 @@ export async function makeResumeDocx(
         spacing: { after: space },
         children: [
           ...(contact ? [text(contact, "contact_text")] : []),
-          ...(resume.link
-            ? [
-                ...(contact ? [text(" · ", "contact_text")] : []),
-                new ExternalHyperlink({
-                  link: resume.link,
-                  children: [
-                    text(
-                      resume.link,
-                      format.colors.link_text ? "link_text" : "contact_text",
-                    ),
-                  ],
-                }),
-              ]
-            : []),
+          ...links.flatMap((link, index) => [
+            ...(contact || index > 0 ? [text(" · ", "contact_text")] : []),
+            new ExternalHyperlink({
+              link,
+              children: [
+                text(
+                  link,
+                  format.colors.link_text ? "link_text" : "contact_text",
+                ),
+              ],
+            }),
+          ]),
         ],
       }),
     );

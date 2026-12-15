@@ -16,11 +16,19 @@ const empty: ProfileInput = {
   address: null,
   email_address: null,
   phone_number: null,
+  linkedin_url: null,
+  github_url: null,
+  website_url: null,
   experience: [],
   education: [],
   certification: [],
   main_skills: [],
 };
+const linkFields = [
+  ["linkedin_url", "LinkedIn"],
+  ["github_url", "GitHub"],
+  ["website_url", "Portfolio or website"],
+] as const;
 const experienceKeys = [
   ["company", "Company"],
   ["position", "Position"],
@@ -61,6 +69,9 @@ export function ProfileForm({
           address: profile.address,
           email_address: profile.email_address,
           phone_number: profile.phone_number,
+          linkedin_url: profile.linkedin_url ?? null,
+          github_url: profile.github_url ?? null,
+          website_url: profile.website_url ?? null,
           experience: profile.experience,
           education: profile.education,
           certification: profile.certification,
@@ -134,6 +145,19 @@ export function ProfileForm({
             <Field label="Address" error={errors.address?.message}>
               <Input {...register("address", { setValueAs: nullable })} />
             </Field>
+            {linkFields.map(([key, label]) => (
+              <Field
+                key={key}
+                label={`${label} (optional)`}
+                error={errors[key]?.message}
+              >
+                <Input
+                  type="url"
+                  maxLength={400}
+                  {...register(key, { setValueAs: nullable })}
+                />
+              </Field>
+            ))}
           </div>
         </section>
         <section className="editor-section">

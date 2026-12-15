@@ -47,6 +47,16 @@ export const resumeDocumentSchema = z
       .url({ protocol: /^https?$/ })
       .max(400)
       .or(z.literal("")),
+    linkedin: z
+      .url({ protocol: /^https?$/ })
+      .max(400)
+      .or(z.literal(""))
+      .optional(),
+    github: z
+      .url({ protocol: /^https?$/ })
+      .max(400)
+      .or(z.literal(""))
+      .optional(),
     summary: z.string().trim().max(3000),
     sections: z
       .array(
@@ -80,7 +90,10 @@ export function groupResumeSkills(items: readonly ResumeItem[]) {
     const label = subtitle.trim().replace(/:$/, "").trimEnd();
     const key = label.toLocaleLowerCase("en-US");
     const group = groups.get(key) ?? { label, skills: [] };
-    group.skills.push(title);
+    if (
+      !group.skills.some((skill) => skill.toLowerCase() === title.toLowerCase())
+    )
+      group.skills.push(title);
     groups.set(key, group);
   }
   return [...groups.values()];
@@ -92,7 +105,9 @@ export function resumeFromProfile(profile: Profile): ResumeDocumentData {
     email: profile.email_address ?? "",
     phone: profile.phone_number ?? "",
     location: profile.address ?? "",
-    link: "",
+    link: profile.website_url ?? "",
+    ...(profile.linkedin_url && { linkedin: profile.linkedin_url }),
+    ...(profile.github_url && { github: profile.github_url }),
     summary: "",
     sections: [
       {
@@ -112,8 +127,8 @@ export function resumeFromProfile(profile: Profile): ResumeDocumentData {
         kind: "education",
         items: profile.education.map((row) => ({
           ...blankResumeItem(),
-          title: row.degree,
-          subtitle: [row.school, row.field].filter(Boolean).join(" · "),
+          title: row.school,
+          subtitle: [row.degree, row.field].filter(Boolean).join(" · "),
           location: row.location,
           from: row.from,
           to: row.to ?? "",
@@ -567,6 +582,7 @@ export const atsResultSchema = z.object({
   overall_score: scoreSchema,
   classification: z.string(),
   quality_only: z.boolean(),
+  scoring_method: z.enum(["openai", "rules"]).optional(),
   draft_mode: z.literal("illustrative").optional(),
   categories: z.object({
     keyword_match: atsCategorySchema,

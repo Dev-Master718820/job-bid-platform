@@ -384,26 +384,6 @@ export function analyzeResume(
       "Use Classic ATS if the employer asks for a simple single-column document.",
     ),
   };
-  const available = Object.values(categories).filter((c) => c.score !== null);
-  const overall_score = available.length
-    ? Math.round(
-        available.reduce((sum, c) => sum + c.score! * c.weight, 0) /
-          available.reduce((sum, c) => sum + c.weight, 0),
-      )
-    : null;
-  const score = overall_score ?? 0;
-  const classification =
-    overall_score === null
-      ? "Unavailable"
-      : score >= 90
-        ? "Excellent"
-        : score >= 80
-          ? "Very Good"
-          : score >= 70
-            ? "Good"
-            : score >= 60
-              ? "Needs Improvement"
-              : "Poor";
   const recommendations: AtsResult["recommendations"] = [];
   if (!resume.summary)
     recommendations.push({
@@ -435,8 +415,7 @@ export function analyzeResume(
       text: "Choose a single-column template when an employer requests strict ATS compatibility.",
     });
   return {
-    overall_score,
-    classification,
+    ...scoreAtsCategories(categories),
     quality_only,
     ...(illustrative && { draft_mode: "illustrative" }),
     categories,
@@ -461,4 +440,28 @@ export function analyzeResume(
         : "This estimate is based on the visible text and template structure. Employers and ATS software can evaluate the same document differently.",
     ],
   };
+}
+
+export function scoreAtsCategories(categories: AtsResult["categories"]) {
+  const available = Object.values(categories).filter((c) => c.score !== null);
+  const overall_score = available.length
+    ? Math.round(
+        available.reduce((sum, c) => sum + c.score! * c.weight, 0) /
+          available.reduce((sum, c) => sum + c.weight, 0),
+      )
+    : null;
+  const score = overall_score ?? 0;
+  const classification =
+    overall_score === null
+      ? "Unavailable"
+      : score >= 90
+        ? "Excellent"
+        : score >= 80
+          ? "Very Good"
+          : score >= 70
+            ? "Good"
+            : score >= 60
+              ? "Needs Improvement"
+              : "Poor";
+  return { overall_score, classification };
 }

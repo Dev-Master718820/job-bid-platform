@@ -187,6 +187,9 @@ export type Database = {
           main_skills: string[];
           name: string;
           phone_number: string | null;
+          linkedin_url: string | null;
+          github_url: string | null;
+          website_url: string | null;
           updated_at: string;
         };
         ComputedFields: never;
@@ -201,6 +204,9 @@ export type Database = {
           main_skills?: string[];
           name: string;
           phone_number?: string | null;
+          linkedin_url?: string | null;
+          github_url?: string | null;
+          website_url?: string | null;
           updated_at?: string;
         };
         Update: {
@@ -214,6 +220,9 @@ export type Database = {
           main_skills?: string[];
           name?: string;
           phone_number?: string | null;
+          linkedin_url?: string | null;
+          github_url?: string | null;
+          website_url?: string | null;
           updated_at?: string;
         };
         Relationships: [];
@@ -446,6 +455,9 @@ export type Database = {
           main_skills: string[];
           name: string;
           phone_number: string | null;
+          linkedin_url: string | null;
+          github_url: string | null;
+          website_url: string | null;
           updated_at: string;
         };
         SetofOptions: {

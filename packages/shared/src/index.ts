@@ -23,11 +23,21 @@ export type CurrentAccount = {
 };
 export type Profile = Omit<
   Row<"profiles">,
-  "experience" | "education" | "certification"
+  | "experience"
+  | "education"
+  | "certification"
+  | "linkedin_url"
+  | "github_url"
+  | "website_url"
 > &
   Pick<
     z.infer<typeof profileSchema>,
-    "experience" | "education" | "certification"
+    | "experience"
+    | "education"
+    | "certification"
+    | "linkedin_url"
+    | "github_url"
+    | "website_url"
   >;
 export type CreateBidInput = z.output<typeof bidCreateSchema>;
 export type UpdateBidInput = z.output<typeof bidPatchSchema>;

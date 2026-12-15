@@ -65,11 +65,26 @@ const certificationSchema = z.strictObject({
   issued_date: z.iso.date(),
 });
 
+const profileLink = z
+  .string()
+  .trim()
+  .max(400)
+  .pipe(z.url({ protocol: /^https?$/ }))
+  .refine((value) => {
+    const url = new URL(value);
+    return !url.username && !url.password;
+  }, "Links cannot contain credentials")
+  .nullable()
+  .optional();
+
 export const profileSchema = z.strictObject({
   name: requiredText,
   address: optionalText,
   email_address: email.nullable(),
   phone_number: z.string().trim().max(50).nullable(),
+  linkedin_url: profileLink,
+  github_url: profileLink,
+  website_url: profileLink,
   experience: z.array(experienceSchema).max(60),
   education: z.array(educationSchema).max(60),
   certification: z.array(certificationSchema).max(60),

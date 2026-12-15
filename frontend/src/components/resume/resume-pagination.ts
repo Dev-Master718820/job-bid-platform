@@ -142,7 +142,7 @@ export function paginateResume(source: HTMLElement): HTMLElement[] {
           if (count === 0) part.remove();
           nextPage();
           part = section.cloneNode(false) as HTMLElement;
-          if (heading) part.append(heading.cloneNode(true));
+          if (heading && count === 0) part.append(heading.cloneNode(true));
           page[lane]!.append(part);
           part.append(child);
           count = 0;

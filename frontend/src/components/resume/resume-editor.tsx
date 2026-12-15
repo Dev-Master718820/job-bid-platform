@@ -11,6 +11,8 @@ const contactFields = [
   ["phone", "Phone"],
   ["location", "Location"],
   ["link", "Portfolio or website"],
+  ["linkedin", "LinkedIn"],
+  ["github", "GitHub"],
 ] as const;
 const standardNames: Record<(typeof resumeKinds)[number], string> = {
   experience: "Experience",
@@ -58,9 +60,13 @@ export function ResumeEditor({
                 className="ui-input"
                 maxLength={400}
                 type={
-                  key === "email" ? "email" : key === "link" ? "url" : "text"
+                  key === "email"
+                    ? "email"
+                    : ["link", "linkedin", "github"].includes(key)
+                      ? "url"
+                      : "text"
                 }
-                value={resume[key]}
+                value={resume[key] ?? ""}
                 onChange={(e) => change({ ...resume, [key]: e.target.value })}
               />
             </label>
@@ -162,7 +168,9 @@ export function ResumeEditor({
                         ? "Skill"
                         : section.kind === "experience"
                           ? "Job title"
-                          : "Title"}
+                          : section.kind === "education"
+                            ? "School"
+                            : "Title"}
                       <input
                         className="ui-input"
                         value={item.title}
@@ -212,7 +220,9 @@ export function ResumeEditor({
                               "subtitle",
                               section.kind === "experience"
                                 ? "Company"
-                                : "Organization",
+                                : section.kind === "education"
+                                  ? "Degree and field"
+                                  : "Organization",
                             ],
                             ["location", "Location"],
                             ["from", "Start month"],

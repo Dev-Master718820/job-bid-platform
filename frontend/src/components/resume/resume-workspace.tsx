@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type {
   AtsResult,
   BidResponse,
@@ -27,6 +35,8 @@ import {
   resumePageDimensions,
   resumeFromProfile,
   resumeRequestSchema,
+  resumePromptLimit,
+  resumeJobDescriptionLimit,
   templateById,
 } from "@job-bid/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -98,6 +108,26 @@ function errorText(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
 }
 
+const subscribePreferences = () => () => {};
+const emptyPreferences = () => null;
+
+function readPreferences(raw: string | null) {
+  try {
+    const saved = JSON.parse(raw ?? "null");
+    return {
+      format: migrateResumeFormatting(saved?.format),
+      prompt:
+        typeof saved?.prompt === "string" &&
+        saved.prompt.length <= resumePromptLimit
+          ? (saved.prompt as string)
+          : undefined,
+      illustrative: saved?.illustrative !== false,
+    };
+  } catch {
+    return { format: defaultResumeFormatting(), illustrative: true };
+  }
+}
+
 export function ResumeWorkspace() {
   const account = useAccount();
   const client = useQueryClient();
@@ -112,20 +142,67 @@ export function ResumeWorkspace() {
     setApplied(null);
   });
   const [jsonFilename, setJsonFilename] = useState("");
-  const [history, setHistory] = useState({
-    items: [defaultResumeFormatting()],
-    index: 0,
-  });
+  const preferenceKey = `job-bid.resume-preferences.${account.id}`;
+  const rawPreferences = useSyncExternalStore(
+    subscribePreferences,
+    () => {
+      try {
+        return window.localStorage.getItem(preferenceKey);
+      } catch {
+        return null;
+      }
+    },
+    emptyPreferences,
+  );
+  const preferences = useMemo(
+    () => readPreferences(rawPreferences),
+    [rawPreferences],
+  );
+  const initialHistory = useMemo(
+    () => ({ items: [preferences.format], index: 0 }),
+    [preferences.format],
+  );
+  const [editedHistory, setHistory] = useState<typeof initialHistory | null>(
+    null,
+  );
+  const history = editedHistory ?? initialHistory;
   const format = history.items[history.index];
   const [mode, setMode] = useState<"normal" | "tailor">("normal");
   const [tab, setTab] = useState<Tab>("content");
   const [job, setJob] = useState(emptyJob);
   const [extractionError, setExtractionError] = useState("");
-  const [prompt, setPrompt] = useState(defaultIllustrativeResumePrompt);
-  const [illustrative, setIllustrative] = useState(true);
+  const [editedPrompt, setPrompt] = useState<string>();
+  const [editedMode, setIllustrative] = useState<boolean>();
+  const illustrative = editedMode ?? preferences.illustrative;
   const defaultPrompt = illustrative
     ? defaultIllustrativeResumePrompt
     : defaultResumeGenerationPrompt;
+  const prompt = editedPrompt ?? preferences.prompt ?? defaultPrompt;
+
+  useEffect(() => {
+    if (
+      !editedHistory &&
+      editedPrompt === undefined &&
+      editedMode === undefined
+    )
+      return;
+    try {
+      window.localStorage.setItem(
+        preferenceKey,
+        JSON.stringify({ format, prompt, illustrative }),
+      );
+    } catch {
+      // Preferences still apply in this tab if browser storage is unavailable.
+    }
+  }, [
+    preferenceKey,
+    format,
+    prompt,
+    illustrative,
+    editedHistory,
+    editedPrompt,
+    editedMode,
+  ]);
   const [tailorError, setTailorError] = useState("");
   const [generation, setGeneration] = useState<ResumeGenerationResult | null>(
     null,
@@ -274,7 +351,8 @@ export function ResumeWorkspace() {
     );
   }
   function changeFormat(value: ResumeFormatting) {
-    setHistory((previous) => {
+    setHistory((current) => {
+      const previous = current ?? initialHistory;
       if (
         JSON.stringify(previous.items[previous.index]) === JSON.stringify(value)
       )
@@ -405,28 +483,7 @@ export function ResumeWorkspace() {
             body,
           }),
         );
-        const visibility = new Map(
-          resume.sections
-            .filter((section) => section.visible !== undefined)
-            .map((section) => [sectionKey(section), section.visible]),
-        );
-        const next = {
-          ...result.resume,
-          sections: result.resume.sections.map((section) => {
-            const originalSections = resume.sections.filter(
-              ({ kind }) => kind === section.kind,
-            );
-            const renamed =
-              section.kind !== "custom" &&
-              originalSections.length === 1 &&
-              result.resume.sections.filter(({ kind }) => kind === section.kind)
-                .length === 1;
-            const visible =
-              visibility.get(sectionKey(section)) ??
-              (renamed ? originalSections[0].visible : undefined);
-            return visible === undefined ? section : { ...section, visible };
-          }),
-        };
+        const next = result.resume;
         latestGenerated.current = next;
         replaceResume(next);
         setLoadedProfile(body.profile_id);
@@ -613,7 +670,12 @@ export function ResumeWorkspace() {
       );
     });
   }
-  function saveApplied(company: string, role: string, url: string) {
+  function saveApplied(
+    company: string,
+    role: string,
+    url: string,
+    description: string,
+  ) {
     void run(
       "apply",
       async () => {
@@ -628,13 +690,13 @@ export function ResumeWorkspace() {
           company,
           role,
           job_url: url,
-          job_description: job.description.trim() || null,
+          job_description: description.trim() || null,
           status_id: status.id,
           resume_content: { resume: validatedResume(), formatting: format },
         });
         const bid = await bidService.create(data);
         setApplied(bid.id);
-        setJob((current) => ({ ...current, company, role, url }));
+        setJob((current) => ({ ...current, company, role, url, description }));
         setApplyOpen(false);
         toast.success("Applied bid saved");
         void client.invalidateQueries({ queryKey: ["list", "/bids"] });
@@ -717,10 +779,27 @@ export function ResumeWorkspace() {
         </p>
       )}
       {applied && (
-        <p className="rg-success" role="status">
-          Resume saved with its Applied bid.{" "}
+        <div className="rg-success rg-row rg-wrap">
+          <span role="status">Resume saved with its Applied bid.</span>
           <Link href="/job-tracker">Open Job Tracker</Link>
-        </p>
+          <Button
+            flavor="secondary"
+            disabled={!!working}
+            onClick={() => {
+              replaceResume(emptyResume);
+              setLoadedProfile("");
+              setJob(emptyJob);
+              setAnalysis(null);
+              setExtractionError("");
+              setTailorError("");
+              setJsonFilename("");
+              setMode("tailor");
+              setTab("content");
+            }}
+          >
+            Start another job
+          </Button>
+        </div>
       )}
       {nameReady && (
         <div hidden ref={resumeSource}>
@@ -792,13 +871,12 @@ export function ResumeWorkspace() {
                     onChange={(event) => {
                       const enabled = event.target.checked;
                       setIllustrative(enabled);
-                      setPrompt((current) =>
-                        current === defaultPrompt
-                          ? enabled
+                      if (prompt === defaultPrompt)
+                        setPrompt(
+                          enabled
                             ? defaultIllustrativeResumePrompt
-                            : defaultResumeGenerationPrompt
-                          : current,
-                      );
+                            : defaultResumeGenerationPrompt,
+                        );
                     }}
                   />
                   <span>Illustrative work history</span>
@@ -1058,16 +1136,19 @@ export function ResumeWorkspace() {
                 change={changeFormat}
                 storageKey={`resume-palettes:${account.id}`}
                 undo={() =>
-                  setHistory((old) => ({
-                    ...old,
-                    index: Math.max(0, old.index - 1),
+                  setHistory((current) => ({
+                    ...(current ?? initialHistory),
+                    index: Math.max(0, (current ?? initialHistory).index - 1),
                   }))
                 }
                 redo={() =>
-                  setHistory((old) => ({
-                    ...old,
-                    index: Math.min(old.items.length - 1, old.index + 1),
-                  }))
+                  setHistory((current) => {
+                    const old = current ?? initialHistory;
+                    return {
+                      ...old,
+                      index: Math.min(old.items.length - 1, old.index + 1),
+                    };
+                  })
                 }
                 canUndo={history.index > 0}
                 canRedo={history.index < history.items.length - 1}
@@ -1189,9 +1270,6 @@ export function ResumeWorkspace() {
     </div>
   );
 }
-function sectionKey(section: ResumeDocumentData["sections"][number]) {
-  return section.kind + ":" + section.title.trim().toLowerCase();
-}
 function filename(name: string) {
   return (
     name
@@ -1221,11 +1299,17 @@ function ApplyDialog({
   error: string;
   working: boolean;
   close: () => void;
-  save: (company: string, role: string, url: string) => void;
+  save: (
+    company: string,
+    role: string,
+    url: string,
+    description: string,
+  ) => void;
 }) {
   const [company, setCompany] = useState(job.company);
   const [role, setRole] = useState(job.role);
   const [url, setUrl] = useState(job.url);
+  const [description, setDescription] = useState(job.description);
   return (
     <DialogFrame
       open
@@ -1238,7 +1322,7 @@ function ApplyDialog({
         className="form-stack"
         onSubmit={(event) => {
           event.preventDefault();
-          save(company, role, url);
+          save(company, role, url, description);
         }}
       >
         <p className="rg-help">
@@ -1271,6 +1355,16 @@ function ApplyDialog({
             type="url"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
+          />
+        </label>
+        <label className="rg-field">
+          Job description (optional)
+          <textarea
+            className="ui-textarea"
+            rows={5}
+            maxLength={resumeJobDescriptionLimit}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
           />
         </label>
         {error && (

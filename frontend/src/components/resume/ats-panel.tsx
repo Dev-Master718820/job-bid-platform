@@ -75,6 +75,13 @@ export function AtsPanel({
                     : "Estimated compatibility"}
               </small>
               <h3>{analysis.classification}</h3>
+              {analysis.scoring_method && (
+                <small>
+                  {analysis.scoring_method === "openai"
+                    ? "OpenAI assessment"
+                    : "Standard checks"}
+                </small>
+              )}
               {previous !== null && overall != null && (
                 <span className="rg-score-delta">
                   Previous {previous}% · {overall - previous > 0 ? "+" : ""}

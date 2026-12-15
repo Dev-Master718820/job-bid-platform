@@ -19,7 +19,7 @@ import {
 } from "@/components/common/data-table";
 import { RecordPicker } from "@/components/common/option-picker";
 import { PageHeader, useAccount } from "@/components/layout/shell";
-import { Button, Input } from "@/components/ui/primitives";
+import { Button, DialogFrame, Input } from "@/components/ui/primitives";
 import { bidService } from "@/lib/api/services";
 import { BidForm } from "./bid-form";
 import type { BidFormSubmission, StatusChoice } from "./bid-form";
@@ -37,6 +37,9 @@ export function BidWorkspace({ embedded = false }: { embedded?: boolean }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [editor, setEditor] = useState<{ bid?: BidResponse } | null>(null);
+  const [descriptionBid, setDescriptionBid] = useState<BidResponse | null>(
+    null,
+  );
   const [deleting, setDeleting] = useState<BidResponse | null>(null);
   const table = useDataTable<BidResponse>(
     "/bids",
@@ -116,6 +119,22 @@ export function BidWorkspace({ embedded = false }: { embedded?: boolean }) {
           <span className="muted">—</span>
         );
       },
+    },
+    {
+      id: "job_description",
+      header: "Description",
+      enableSorting: false,
+      cell: ({ row }) =>
+        row.original.job_description?.trim() ? (
+          <Button
+            flavor="secondary"
+            onClick={() => setDescriptionBid(row.original)}
+          >
+            View description
+          </Button>
+        ) : (
+          "—"
+        ),
     },
     {
       accessorKey: "status_id",
@@ -243,6 +262,20 @@ export function BidWorkspace({ embedded = false }: { embedded?: boolean }) {
           </div>
         }
       />
+      {descriptionBid && (
+        <DialogFrame
+          open
+          wide
+          title={`${descriptionBid.role} at ${descriptionBid.company}`}
+          onOpenChange={(open) => {
+            if (!open) setDescriptionBid(null);
+          }}
+        >
+          <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+            {descriptionBid.job_description}
+          </p>
+        </DialogFrame>
+      )}
       {editor && (
         <BidForm
           bid={editor.bid}

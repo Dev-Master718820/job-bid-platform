@@ -17,6 +17,7 @@ The source of truth is the ordered SQL in [supabase/migrations](../supabase/migr
 | `00900`          | Transactional, service-role-only reservation of the first new admin identity                                             |
 | `01000`          | Operator-only account repair and adoption of a verified existing first admin                                             |
 | `20261213000100` | Nullable job link and URL, manual bid RPC, and bid owner and timestamp protection                                        |
+| `20261215000100` | Optional LinkedIn, GitHub, and website URLs on profiles, with creation and editing permissions                           |
 
 The nine public tables are `roles`, `users`, `profiles`, `user_profiles`, `bid_statuses`, `jobs`, `bids`, `resumes`, and `blacklist_companies`. `job_bid_private.admin_bootstrap` is a private singleton. There are no custom PostgreSQL enum types. Roles and bid statuses are lookup rows. Account status, job work type and employment type are text with check constraints. The [database design](database-design.md) documents the columns, foreign keys, indexes, JSON shapes, and permission matrix. For physical definitions of every function, trigger, policy and index, use the migrations in the order above.
 

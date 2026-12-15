@@ -34,6 +34,7 @@ const entries = z
     to: date,
     degree: text.optional(),
     school: text.optional(),
+    field: text.optional(),
     certification_name: text.optional(),
     issuer: text.optional(),
     language: text.optional(),
@@ -185,7 +186,11 @@ export function normalizeStructuredResume(value: unknown): ResumeDocumentData {
     sections.push({
       title: "Education",
       kind: "education",
-      items: education.map(convertItem),
+      items: education.map((entry) => ({
+        ...convertItem(entry),
+        title: entry.school,
+        subtitle: [entry.degree, entry.field].filter(Boolean).join(" · "),
+      })),
     });
   if (skills) {
     const skillItems = skills.flatMap((entry) => {
@@ -323,6 +328,7 @@ const legacyResumeSchema = z
           .object({
             school: legacyText,
             degree: legacyText,
+            field: legacyText.optional(),
             graduation_year: z.number().int().min(1900).max(2100).optional(),
           })
           .catchall(extras),
@@ -407,13 +413,13 @@ export function importResumeContent(value: unknown): ResumeDocumentData {
         kind: "education",
         title: "Education",
         items: (education ?? []).map(
-          ({ school, degree, graduation_year, ...item }) => ({
+          ({ school, degree, field, graduation_year, ...item }) => ({
             ...blankResumeItem(),
             ...item,
-            title: degree,
-            subtitle: graduation_year
-              ? `${school} · ${graduation_year}`
-              : school,
+            title: school,
+            subtitle: [degree, field, graduation_year]
+              .filter(Boolean)
+              .join(" · "),
           }),
         ),
       },
