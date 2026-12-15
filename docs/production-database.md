@@ -21,9 +21,27 @@ The source of truth is the ordered SQL in [supabase/migrations](../supabase/migr
 
 The nine public tables are `roles`, `users`, `profiles`, `user_profiles`, `bid_statuses`, `jobs`, `bids`, `resumes`, and `blacklist_companies`. `job_bid_private.admin_bootstrap` is a private singleton. There are no custom PostgreSQL enum types. Roles and bid statuses are lookup rows. Account status, job work type and employment type are text with check constraints. The [database design](database-design.md) documents the columns, foreign keys, indexes, JSON shapes, and permission matrix. For physical definitions of every function, trigger, policy and index, use the migrations in the order above.
 
+## Enable profile links on an existing installation
+
+If profile saves fail after LinkedIn, GitHub, and website fields appear in the app, verify the database has those fields.
+
+```sql
+select column_name
+from information_schema.columns
+where table_schema = 'public' and table_name = 'profiles'
+  and column_name in ('linkedin_url', 'github_url', 'website_url')
+order by column_name;
+```
+
+Apply [20261215000100_profile_links.sql](../supabase/migrations/20261215000100_profile_links.sql)
+if it is pending. Use the linked CLI migration workflow if the project tracks migrations there,
+or run the complete file in the production project's SQL Editor if you apply migrations manually.
+It adds the three optional fields and updates the profile creation function and editor grants.
+After all three columns appear, save the links again and use **Load profile** or regenerate the tailored resume.
+
 ## Update an existing installation for manual bids
 
-1. Verify the target project and confirm that migration history matches its schema. If the first ten migrations are already recorded, the dry run in step 3 should list only `20261213000100_manual_bids.sql`.
+1. Verify the target project and confirm that migration history matches its schema. If the first ten migrations are already recorded, review the dry run for `20261213000100_manual_bids.sql` and any later pending migrations.
 2. In the target project's SQL Editor, check that the existing timestamp is `timestamp with time zone` and that there are zero bids without a timestamp.
 
    ```sql
@@ -91,7 +109,7 @@ npx --yes supabase@3.6.0 migration list --remote
 npx --yes supabase@3.6.0 db push --remote --dry-run
 ```
 
-For the empty project, expect all eleven local migrations from `20261212000100` through `20261213000100` to be pending, with no unexpected remote-only migration. Inspect the dry-run before executing the write.
+For the empty project, expect all twelve local migrations from `20261212000100` through `20261215000100` to be pending, with no unexpected remote-only migration. Inspect the dry-run before executing the write.
 
 ```bash
 npx --yes supabase@3.6.0 db push --remote

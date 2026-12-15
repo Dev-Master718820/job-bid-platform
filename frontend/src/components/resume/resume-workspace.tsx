@@ -61,7 +61,7 @@ import { RecordPicker } from "@/components/common/option-picker";
 import { PageHeader, useAccount } from "@/components/layout/shell";
 import { Button, DialogFrame } from "@/components/ui/primitives";
 import { api } from "@/lib/api/client";
-import { bidService } from "@/lib/api/services";
+import { bidService, profileService } from "@/lib/api/services";
 import { AtsPanel } from "./ats-panel";
 import { ColorEditor } from "./color-editor";
 import { ResumeDocument } from "./resume-document";
@@ -244,8 +244,8 @@ export function ResumeWorkspace() {
   const [zoom, setZoom] = useState<number | null>(null);
   const scale = zoom ?? fitScale;
   const profile = useQuery({
-    queryKey: ["resume-profile", profileId],
-    queryFn: () => api.data<Profile>(`/profiles/${profileId}`),
+    queryKey: ["profile", profileId],
+    queryFn: ({ signal }) => profileService.read(profileId, signal),
     enabled: !!profileId,
   });
   const template = templateById(format.template);

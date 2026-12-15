@@ -25,7 +25,18 @@ function app(config = env) {
     scoped(token) {
       return {
         from: () => ({
+          update: (changes: Record<string, unknown>) => ({
+            eq: () => ({
+              select: () => ({
+                maybeSingle: async () => ({
+                  data: { id: profile, ...changes },
+                  error: null,
+                }),
+              }),
+            }),
+          }),
           select: () => ({
+            limit: async () => ({ error: { code: "42703" } }),
             eq: (_column: string, value: string) => ({
               maybeSingle: async () => ({
                 data:
@@ -60,6 +71,42 @@ function app(config = env) {
 }
 
 describe("REST API boundary", () => {
+  it("reports the missing migration when saving a profile link", async () => {
+    const api = request(app());
+    const linkedin_url = "https://www.linkedin.com/in/example";
+
+    const edited = await api
+      .patch(`/api/v1/profiles/${profile}`)
+      .set("Authorization", "Bearer valid")
+      .send({ linkedin_url });
+    expect(edited.status).toBe(503);
+    expect(edited.body.error.code).toBe("PROFILE_LINKS_UNAVAILABLE");
+
+    const created = await api
+      .post("/api/v1/profiles")
+      .set("Authorization", "Bearer valid")
+      .send({ name: "Candidate", linkedin_url });
+    expect(created.status).toBe(503);
+    expect(created.body.error.code).toBe("PROFILE_LINKS_UNAVAILABLE");
+  });
+
+  it("still saves unrelated profile edits before the profile links migration", async () => {
+    const response = await request(app())
+      .patch(`/api/v1/profiles/${profile}`)
+      .set("Authorization", "Bearer valid")
+      .send({
+        name: "Updated Candidate",
+        linkedin_url: null,
+        github_url: null,
+        website_url: null,
+      });
+    expect(response.status).toBe(200);
+    expect(response.body.data).toEqual({
+      id: profile,
+      name: "Updated Candidate",
+    });
+  });
+
   it("accepts more than five resume generation requests from the same account", async () => {
     const model = "test-model";
     const generate = vi.mocked(tailorResume);

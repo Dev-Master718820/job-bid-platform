@@ -7,7 +7,21 @@ import type {
 import type { z } from "zod";
 import type { Context } from "../middlewares/access.js";
 import { readBid, readProfile } from "../repositories/workspace.js";
-import { databaseError, forbidden, value } from "../utils/http.js";
+import { databaseError, forbidden, HttpError, value } from "../utils/http.js";
+
+const profileLinkFields = [
+  "linkedin_url",
+  "github_url",
+  "website_url",
+] as const;
+
+function profileLinksUnavailable(): never {
+  throw new HttpError(
+    503,
+    "PROFILE_LINKS_UNAVAILABLE",
+    "Profile links are unavailable until the administrator applies the Supabase profile links migration (20261215000100).",
+  );
+}
 
 async function requireProfileWriteAccess(context: Context, id: string) {
   if (context.account.role === "bidder") throw forbidden();
@@ -18,6 +32,17 @@ export async function createProfile(
   context: Context,
   input: z.infer<typeof profileCreateSchema>,
 ) {
+  if (profileLinkFields.some((field) => input[field])) {
+    // The old create_profile RPC would silently ignore JSON keys it cannot store.
+    const { error } = await context.db
+      .from("profiles")
+      .select("linkedin_url,github_url,website_url")
+      .limit(0);
+    if (error?.code === "42703" || error?.code === "PGRST204")
+      profileLinksUnavailable();
+    if (error) databaseError(error);
+  }
+
   return value(
     await context.db.rpc("create_profile", { profile_data: input }),
     "Profile",
@@ -29,16 +54,27 @@ export async function updateProfile(
   id: string,
   input: z.infer<typeof profilePatchSchema>,
 ) {
-  await requireProfileWriteAccess(context, id);
-  return value(
-    await context.db
-      .from("profiles")
-      .update(input)
-      .eq("id", id)
-      .select()
-      .maybeSingle(),
-    "Profile",
-  );
+  const profile = await requireProfileWriteAccess(context, id);
+  const changes = { ...input };
+  for (const field of profileLinkFields) {
+    if (Object.hasOwn(profile, field) || changes[field] === undefined) continue;
+    if (changes[field] !== null) profileLinksUnavailable();
+    delete changes[field];
+  }
+  if (!Object.keys(changes).length) return profile;
+
+  const result = await context.db
+    .from("profiles")
+    .update(changes)
+    .eq("id", id)
+    .select()
+    .maybeSingle();
+  if (
+    (result.error?.code === "PGRST204" || result.error?.code === "42703") &&
+    profileLinkFields.some((field) => result.error?.message.includes(field))
+  )
+    profileLinksUnavailable();
+  return value(result, "Profile");
 }
 
 export async function deleteProfile(context: Context, id: string) {
