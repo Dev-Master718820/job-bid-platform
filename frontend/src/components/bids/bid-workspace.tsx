@@ -4,7 +4,7 @@ import { safeJobUrl } from "@job-bid/shared";
 import type { ApiPage, BidResponse, Profile, Row } from "@job-bid/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { ExternalLink, Plus } from "lucide-react";
+import { Copy, ExternalLink, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
@@ -340,6 +340,20 @@ function BidResumeDialog({
     "formatting" in content
       ? content.resume
       : content;
+  const jsonText = JSON.stringify(json, null, 2);
+
+  async function copyJson() {
+    if (jsonText === undefined) return;
+    try {
+      await navigator.clipboard.writeText(jsonText);
+      toast.success("Resume JSON copied.");
+    } catch {
+      toast.error(
+        "Clipboard access is unavailable. Select the JSON and copy it manually.",
+      );
+    }
+  }
+
   return (
     <DialogFrame
       open
@@ -356,16 +370,23 @@ function BidResumeDialog({
           {resume.error.message}
         </p>
       )}
-      {resume.isSuccess && (
-        <pre
-          style={{
-            whiteSpace: "pre-wrap",
-            overflowWrap: "anywhere",
-            margin: 0,
-          }}
-        >
-          {JSON.stringify(json, null, 2)}
-        </pre>
+      {resume.isSuccess && jsonText !== undefined && (
+        <>
+          <div className="panel-actions">
+            <Button flavor="secondary" onClick={copyJson}>
+              <Copy size={14} /> Copy JSON
+            </Button>
+          </div>
+          <pre
+            style={{
+              whiteSpace: "pre-wrap",
+              overflowWrap: "anywhere",
+              margin: 0,
+            }}
+          >
+            {jsonText}
+          </pre>
+        </>
       )}
     </DialogFrame>
   );
