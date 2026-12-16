@@ -1,5 +1,6 @@
 import {
   bidCreateSchema,
+  bidCompanyHistoryQuery,
   bidListSchema,
   bidPatchSchema,
   jobListSchema,
@@ -13,6 +14,7 @@ import { z } from "zod";
 import type { endpointBinder } from "../controllers/endpoints.js";
 import {
   listBids,
+  listBidCompanyHistory,
   listJobs,
   listProfiles,
   readBid,
@@ -117,6 +119,18 @@ export function registerWorkspace(register: ReturnType<typeof endpointBinder>) {
       paginated: true,
     },
     ({ context, query }) => listBids(context.db, query),
+  );
+  register(
+    {
+      method: "get",
+      path: "/bids/company-history",
+      tag: "Bids",
+      summary: "List prior bids for a company and profile",
+      roles: writeRoles,
+      query: bidCompanyHistoryQuery,
+      paginated: true,
+    },
+    ({ context, query }) => listBidCompanyHistory(context.db, query),
   );
   register(
     {

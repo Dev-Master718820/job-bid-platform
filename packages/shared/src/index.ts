@@ -41,6 +41,8 @@ export type Profile = Omit<
   >;
 export type CreateBidInput = z.output<typeof bidCreateSchema>;
 export type UpdateBidInput = z.output<typeof bidPatchSchema>;
+export type BidCompanyHistory =
+  Database["public"]["Functions"]["bid_company_history"]["Returns"][number];
 export type BidResponse = Row<"bids"> & {
   profile_name?: string | null;
   owner_name?: string | null;

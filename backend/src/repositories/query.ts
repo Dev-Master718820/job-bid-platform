@@ -20,7 +20,7 @@ export function searchFilter(search: string, columns: readonly string[]) {
   return columns.map((column) => `${column}.ilike."%${escaped}%"`).join(",");
 }
 
-export function range(query: ListQuery) {
+export function range(query: Pick<ListQuery, "page" | "limit">) {
   const start = (query.page - 1) * query.limit;
   return [start, start + query.limit - 1] as const;
 }
@@ -31,7 +31,7 @@ export function page<T>(
     error: { code?: string; message?: string } | null;
     count: number | null;
   },
-  query: ListQuery,
+  query: Pick<ListQuery, "page" | "limit">,
 ): Page<T> {
   const rows = value(result);
   const total = result.count ?? rows.length;

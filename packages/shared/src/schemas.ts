@@ -143,6 +143,7 @@ export const bidCreateSchema = z.strictObject({
   ...bidJobFields,
   status_id: positiveId.optional(),
   resume_content: resumeContentSchema,
+  allow_duplicate: z.boolean().optional(),
 });
 export const bidPatchSchema = z
   .strictObject({
@@ -227,6 +228,12 @@ export const pageQuery = z.strictObject({
   search: z.string().trim().max(100).optional(),
   sortOrder: z.enum(["asc", "desc"]).default("asc"),
 });
+export const bidCompanyHistoryQuery = pageQuery
+  .pick({ page: true, limit: true })
+  .extend({
+    profileId: uuid,
+    company: requiredText,
+  });
 export const profileListSchema = pageQuery.extend({
   sortBy: z
     .enum([

@@ -59,6 +59,13 @@ export const payloadSchemas = {
     owner_name: z.string().nullable().optional(),
     status_type: z.string().nullable().optional(),
   }),
+  BidCompanyHistory: z.object({
+    id: uuid,
+    datetime: z.string(),
+    role: z.string(),
+    status_type: z.string(),
+    job_url: z.string().nullable(),
+  }),
   Status: status,
   Job: dated.extend({
     ...jobSchema.shape,
@@ -107,9 +114,13 @@ const resourceSchemas: Record<string, keyof typeof payloadSchemas> = {
 
 export function responseBody(path: string, multiple: boolean) {
   const [, first, second] = path.split("/");
-  const ref = {
-    $ref: `#/components/schemas/${resourceSchemas[first === "admin" || first === "resume-generator" ? second : first]}`,
-  };
+  const resource =
+    first === "bids" && second === "company-history"
+      ? "BidCompanyHistory"
+      : resourceSchemas[
+          first === "admin" || first === "resume-generator" ? second : first
+        ];
+  const ref = { $ref: `#/components/schemas/${resource}` };
   return multiple ? { type: "array", items: ref } : ref;
 }
 

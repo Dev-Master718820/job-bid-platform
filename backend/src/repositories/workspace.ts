@@ -2,6 +2,7 @@ import type {
   BidResponse,
   Row,
   bidListSchema,
+  bidCompanyHistoryQuery,
   profileListSchema,
 } from "@job-bid/shared";
 import type { z } from "zod";
@@ -119,6 +120,27 @@ export async function listBids(
     query,
   );
   return { ...result, rows: await enrichBids(db, result.rows) };
+}
+
+export async function listBidCompanyHistory(
+  db: DatabaseClient,
+  query: z.infer<typeof bidCompanyHistoryQuery>,
+) {
+  return page(
+    await db
+      .rpc(
+        "bid_company_history",
+        {
+          target_profile: query.profileId,
+          target_company: query.company,
+        },
+        { count: "exact" },
+      )
+      .order("datetime", { ascending: false })
+      .order("id")
+      .range(...range(query)),
+    query,
+  );
 }
 
 export async function readBid(db: DatabaseClient, id: string) {

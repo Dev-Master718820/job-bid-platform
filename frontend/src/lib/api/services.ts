@@ -1,5 +1,6 @@
 import type {
   BidResponse,
+  BidCompanyHistory,
   CreateBidInput,
   Profile,
   Row,
@@ -19,6 +20,17 @@ export const profileService = {
     }),
 };
 export const bidService = {
+  companyHistory: (
+    profileId: string,
+    company: string,
+    page: number,
+    signal?: AbortSignal,
+  ) =>
+    api.page<BidCompanyHistory>(
+      "/bids/company-history",
+      { profileId, company, page },
+      signal,
+    ),
   statuses: (signal?: AbortSignal) =>
     api.data<Pick<Row<"bid_statuses">, "id" | "type">[]>("/bid-statuses", {
       signal,

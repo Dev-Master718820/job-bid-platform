@@ -29,6 +29,7 @@ import {
   jobSourceUrl,
   resumeGenerationRequestSchema,
   sampleResumeJson,
+  safeJobUrl,
   migrateResumeFormatting,
   resumeDocumentSchema,
   resumeColumns,
@@ -60,7 +61,10 @@ import { ZodError } from "zod";
 import { RecordPicker } from "@/components/common/option-picker";
 import { PageHeader, useAccount } from "@/components/layout/shell";
 import { Button, DialogFrame } from "@/components/ui/primitives";
-import { api } from "@/lib/api/client";
+import { readable } from "@/components/common/actions";
+import { useTimezonePreference } from "@/hooks/use-timezone-preference";
+import { formatBidDatetime } from "@/lib/bid-timezone";
+import { api, ApiError } from "@/lib/api/client";
 import { bidService, profileService } from "@/lib/api/services";
 import { AtsPanel } from "./ats-panel";
 import { ColorEditor } from "./color-editor";
@@ -675,6 +679,7 @@ export function ResumeWorkspace() {
     role: string,
     url: string,
     description: string,
+    allowDuplicate: boolean,
   ) {
     void run(
       "apply",
@@ -692,14 +697,34 @@ export function ResumeWorkspace() {
           job_url: url,
           job_description: description.trim() || null,
           status_id: status.id,
+          allow_duplicate: allowDuplicate,
           resume_content: { resume: validatedResume(), formatting: format },
         });
-        const bid = await bidService.create(data);
+        const bid = await bidService
+          .create(data)
+          .catch(async (error: unknown) => {
+            if (
+              error instanceof ApiError &&
+              error.code === "BID_HISTORY_EXISTS"
+            ) {
+              await client.invalidateQueries({
+                queryKey: [
+                  "bid-company-history",
+                  data.profile_id,
+                  data.company,
+                ],
+              });
+            }
+            throw error;
+          });
         setApplied(bid.id);
         setJob((current) => ({ ...current, company, role, url, description }));
         setApplyOpen(false);
         toast.success("Applied bid saved");
         void client.invalidateQueries({ queryKey: ["list", "/bids"] });
+        void client.invalidateQueries({
+          queryKey: ["bid-company-history", data.profile_id],
+        });
       },
       setApplyError,
     );
@@ -1260,6 +1285,7 @@ export function ResumeWorkspace() {
       )}
       {applyOpen && (
         <ApplyDialog
+          profileId={loadedProfile || profileId}
           error={applyError}
           job={job}
           working={working === "apply"}
@@ -1290,12 +1316,14 @@ function resumeJsonFilename(name: string, suffix = true) {
 }
 function ApplyDialog({
   job,
+  profileId,
   error,
   working,
   close,
   save,
 }: {
   job: JobDetails;
+  profileId: string;
   error: string;
   working: boolean;
   close: () => void;
@@ -1304,12 +1332,39 @@ function ApplyDialog({
     role: string,
     url: string,
     description: string,
+    allowDuplicate: boolean,
   ) => void;
 }) {
   const [company, setCompany] = useState(job.company);
   const [role, setRole] = useState(job.role);
   const [url, setUrl] = useState(job.url);
   const [description, setDescription] = useState(job.description);
+  const [companyToCheck, setCompanyToCheck] = useState(job.company.trim());
+  const [historyPage, setHistoryPage] = useState(1);
+  const [allowDuplicate, setAllowDuplicate] = useState(false);
+  const { timezone } = useTimezonePreference(useAccount().id);
+  const lookupCompany = company.trim();
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setCompanyToCheck(lookupCompany),
+      300,
+    );
+    return () => window.clearTimeout(timer);
+  }, [lookupCompany]);
+  const lookupCurrent = !!lookupCompany && lookupCompany === companyToCheck;
+  const history = useQuery({
+    queryKey: ["bid-company-history", profileId, companyToCheck, historyPage],
+    queryFn: ({ signal }) =>
+      bidService.companyHistory(profileId, companyToCheck, historyPage, signal),
+    enabled: !!profileId && lookupCurrent,
+    staleTime: 0,
+  });
+  const matchingHistory = lookupCurrent ? history.data : undefined;
+  const matchCount = matchingHistory?.pagination.total ?? 0;
+  const hasHistory = matchCount > 0;
+  const historyReady =
+    lookupCurrent && history.isSuccess && !history.isFetching;
+  const canSave = !working && historyReady && (!hasHistory || allowDuplicate);
   return (
     <DialogFrame
       open
@@ -1322,7 +1377,8 @@ function ApplyDialog({
         className="form-stack"
         onSubmit={(event) => {
           event.preventDefault();
-          save(company, role, url, description);
+          if (canSave)
+            save(company, role, url, description, hasHistory && allowDuplicate);
         }}
       >
         <p className="rg-help">
@@ -1335,7 +1391,11 @@ function ApplyDialog({
             required
             maxLength={255}
             value={company}
-            onChange={(e) => setCompany(e.target.value)}
+            onChange={(event) => {
+              setCompany(event.target.value);
+              setHistoryPage(1);
+              setAllowDuplicate(false);
+            }}
           />
         </label>
         <label className="rg-field">
@@ -1367,6 +1427,89 @@ function ApplyDialog({
             onChange={(event) => setDescription(event.target.value)}
           />
         </label>
+        {lookupCompany && (!lookupCurrent || history.isFetching) && (
+          <p className="rg-help" role="status">
+            Checking bid history…
+          </p>
+        )}
+        {lookupCurrent && history.isError && (
+          <div className="form-error" role="alert">
+            Bid history could not be checked.{" "}
+            <Button
+              flavor="secondary"
+              disabled={history.isFetching}
+              onClick={() => void history.refetch()}
+            >
+              Retry history check
+            </Button>
+          </div>
+        )}
+        {matchingHistory && hasHistory && (
+          <section className="rg-warning" aria-label="Matching bid history">
+            <p role="status">
+              <strong>
+                {lookupCompany} already has {matchCount}{" "}
+                {matchCount === 1 ? "bid" : "bids"} for this profile.
+              </strong>
+            </p>
+            <ul>
+              {matchingHistory.data.map((bid) => {
+                const jobUrl = safeJobUrl.safeParse(bid.job_url);
+                return (
+                  <li key={bid.id}>
+                    <strong>{bid.role}</strong> ·{" "}
+                    {formatBidDatetime(bid.datetime, timezone)} ·{" "}
+                    {readable(bid.status_type)}
+                    {jobUrl.success && (
+                      <>
+                        {" "}
+                        ·{" "}
+                        <a
+                          className="data-link"
+                          href={jobUrl.data}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Open job
+                        </a>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {matchingHistory.pagination.totalPages > 1 && (
+              <div className="rg-row rg-wrap">
+                <Button
+                  flavor="secondary"
+                  disabled={working || historyPage <= 1}
+                  onClick={() => setHistoryPage(historyPage - 1)}
+                >
+                  Previous bids
+                </Button>
+                <Button
+                  flavor="secondary"
+                  disabled={
+                    working ||
+                    historyPage >= matchingHistory.pagination.totalPages
+                  }
+                  onClick={() => setHistoryPage(historyPage + 1)}
+                >
+                  Next bids
+                </Button>
+              </div>
+            )}
+            <label className="rg-row">
+              <input
+                type="checkbox"
+                checked={allowDuplicate}
+                disabled={working}
+                onChange={(event) => setAllowDuplicate(event.target.checked)}
+              />
+              I still want to bid for this company with this profile.
+            </label>
+          </section>
+        )}
         {error && (
           <p className="form-error" role="alert">
             {error}
@@ -1376,8 +1519,12 @@ function ApplyDialog({
           <Button flavor="secondary" disabled={working} onClick={close}>
             Cancel
           </Button>
-          <Button disabled={working} type="submit">
-            {working ? "Saving…" : "Save Applied bid"}
+          <Button disabled={!canSave} type="submit">
+            {working
+              ? "Saving…"
+              : hasHistory
+                ? "Save another bid"
+                : "Save Applied bid"}
           </Button>
         </div>
       </form>

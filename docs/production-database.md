@@ -18,6 +18,7 @@ The source of truth is the ordered SQL in [supabase/migrations](../supabase/migr
 | `01000`          | Operator-only account repair and adoption of a verified existing first admin                                             |
 | `20261213000100` | Nullable job link and URL, manual bid RPC, and bid owner and timestamp protection                                        |
 | `20261215000100` | Optional LinkedIn, GitHub, and website URLs on profiles, with creation and editing permissions                           |
+| `20261216000100` | Company and profile bid history and confirmation before saving another bid                                               |
 
 The nine public tables are `roles`, `users`, `profiles`, `user_profiles`, `bid_statuses`, `jobs`, `bids`, `resumes`, and `blacklist_companies`. `job_bid_private.admin_bootstrap` is a private singleton. There are no custom PostgreSQL enum types. Roles and bid statuses are lookup rows. Account status, job work type and employment type are text with check constraints. The [database design](database-design.md) documents the columns, foreign keys, indexes, JSON shapes, and permission matrix. For physical definitions of every function, trigger, policy and index, use the migrations in the order above.
 
@@ -109,7 +110,7 @@ npx --yes supabase@3.6.0 migration list --remote
 npx --yes supabase@3.6.0 db push --remote --dry-run
 ```
 
-For the empty project, expect all twelve local migrations from `20261212000100` through `20261215000100` to be pending, with no unexpected remote-only migration. Inspect the dry-run before executing the write.
+For the empty project, expect all thirteen local migrations from `20261212000100` through `20261216000100` to be pending, with no unexpected remote-only migration. Inspect the dry-run before executing the write.
 
 ```bash
 npx --yes supabase@3.6.0 db push --remote

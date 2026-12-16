@@ -1,7 +1,7 @@
 "use client";
 
 import { safeJobUrl } from "@job-bid/shared";
-import type { ApiPage, BidResponse, Profile } from "@job-bid/shared";
+import type { ApiPage, BidResponse, Profile, Row } from "@job-bid/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { ExternalLink, Plus } from "lucide-react";
@@ -20,6 +20,7 @@ import {
 import { RecordPicker } from "@/components/common/option-picker";
 import { PageHeader, useAccount } from "@/components/layout/shell";
 import { Button, DialogFrame, Input } from "@/components/ui/primitives";
+import { api } from "@/lib/api/client";
 import { bidService } from "@/lib/api/services";
 import { BidForm } from "./bid-form";
 import type { BidFormSubmission, StatusChoice } from "./bid-form";
@@ -40,6 +41,7 @@ export function BidWorkspace({ embedded = false }: { embedded?: boolean }) {
   const [descriptionBid, setDescriptionBid] = useState<BidResponse | null>(
     null,
   );
+  const [resumeBid, setResumeBid] = useState<BidResponse | null>(null);
   const [deleting, setDeleting] = useState<BidResponse | null>(null);
   const table = useDataTable<BidResponse>(
     "/bids",
@@ -135,6 +137,16 @@ export function BidWorkspace({ embedded = false }: { embedded?: boolean }) {
         ) : (
           "—"
         ),
+    },
+    {
+      id: "resume_json",
+      header: "Resume",
+      enableSorting: false,
+      cell: ({ row }) => (
+        <Button flavor="secondary" onClick={() => setResumeBid(row.original)}>
+          View JSON
+        </Button>
+      ),
     },
     {
       accessorKey: "status_id",
@@ -262,6 +274,9 @@ export function BidWorkspace({ embedded = false }: { embedded?: boolean }) {
           </div>
         }
       />
+      {resumeBid && (
+        <BidResumeDialog bid={resumeBid} close={() => setResumeBid(null)} />
+      )}
       {descriptionBid && (
         <DialogFrame
           open
@@ -302,6 +317,57 @@ export function BidWorkspace({ embedded = false }: { embedded?: boolean }) {
         />
       )}
     </>
+  );
+}
+
+function BidResumeDialog({
+  bid,
+  close,
+}: {
+  bid: BidResponse;
+  close: () => void;
+}) {
+  const resume = useQuery({
+    queryKey: ["bid-resume", bid.resume_id],
+    queryFn: ({ signal }) =>
+      api.data<Row<"resumes">>(`/resumes/${bid.resume_id}`, { signal }),
+  });
+  const content = resume.data?.content;
+  const json =
+    content &&
+    typeof content === "object" &&
+    "resume" in content &&
+    "formatting" in content
+      ? content.resume
+      : content;
+  return (
+    <DialogFrame
+      open
+      wide
+      title="Resume JSON"
+      description={`${bid.role} at ${bid.company}`}
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      {resume.isPending && <p role="status">Loading resume…</p>}
+      {resume.isError && (
+        <p className="form-error" role="alert">
+          {resume.error.message}
+        </p>
+      )}
+      {resume.isSuccess && (
+        <pre
+          style={{
+            whiteSpace: "pre-wrap",
+            overflowWrap: "anywhere",
+            margin: 0,
+          }}
+        >
+          {JSON.stringify(json, null, 2)}
+        </pre>
+      )}
+    </DialogFrame>
   );
 }
 

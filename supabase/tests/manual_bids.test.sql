@@ -2,7 +2,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 set local timezone = 'America/Denver';
-select plan(24);
+select plan(29);
 
 insert into auth.users (id, email)
 select public.reserve_first_admin('manual-admin@example.com'), 'manual-admin@example.com';
@@ -90,6 +90,22 @@ update public.bids set job_id = null where company = 'Linked Company';
 select is((select job_id from public.bids where company = 'Linked Company'), null::uuid, 'explicit detachment clears the link');
 select throws_ok($$update public.bids set job_id = '71000000-0000-4000-8000-000000000021' where company = 'Linked Company'$$,
     '42501', null, 'an editable bid cannot be reattached to a job');
+
+select is((select count(*) from public.bid_company_history(
+    '71000000-0000-4000-8000-000000000011', ' RENAMED   manual co '
+)), 1::bigint, 'history matches the normalized company on the same profile');
+select is((select count(*) from public.bid_company_history(
+    '71000000-0000-4000-8000-000000000012', 'Admin Co'
+)), 0::bigint, 'a manager cannot load history for an unassigned profile');
+select throws_ok($$select public.create_manual_bid_with_history(
+    '71000000-0000-4000-8000-000000000011', 'Renamed Manual Co', 'Different Role', '{}', false
+)$$, 'PBD01', 'A bid already exists for this company and profile', 'a repeat bid requires confirmation');
+select lives_ok($$select public.create_manual_bid_with_history(
+    '71000000-0000-4000-8000-000000000011', 'RENAMED Manual Co', 'Different Role', '{}', true
+)$$, 'the same company and profile can be saved when explicitly confirmed');
+select lives_ok($$select public.create_manual_bid_with_history(
+    '71000000-0000-4000-8000-000000000011', 'Admin Co', 'Engineer', '{}', false
+)$$, 'the same company on a different profile needs no confirmation');
 
 set local request.jwt.claims = '{"sub":"71000000-0000-4000-8000-000000000002"}';
 select throws_ok($$select public.create_manual_bid('71000000-0000-4000-8000-000000000011','Denied','Engineer','{}')$$,

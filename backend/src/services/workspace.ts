@@ -85,18 +85,29 @@ export async function deleteProfile(context: Context, id: string) {
 
 export async function createBid(context: Context, input: CreateBidInput) {
   await requireProfileWriteAccess(context, input.profile_id);
-  const created = value(
-    await context.db.rpc("create_manual_bid", {
-      profile_id: input.profile_id,
-      company: input.company,
-      role: input.role,
-      job_description: input.job_description ?? undefined,
-      job_url: input.job_url ?? undefined,
-      resume_content: input.resume_content,
-      bid_status_id: input.status_id,
-    }),
-    "Bid",
-  );
+  const args = {
+    profile_id: input.profile_id,
+    company: input.company,
+    role: input.role,
+    job_description: input.job_description ?? undefined,
+    job_url: input.job_url ?? undefined,
+    resume_content: input.resume_content,
+    bid_status_id: input.status_id,
+  };
+  const result =
+    input.allow_duplicate === undefined
+      ? await context.db.rpc("create_manual_bid", args)
+      : await context.db.rpc("create_manual_bid_with_history", {
+          ...args,
+          allow_duplicate: input.allow_duplicate,
+        });
+  if (result.error?.code === "PBD01")
+    throw new HttpError(
+      409,
+      "BID_HISTORY_EXISTS",
+      "A prior bid exists for this company and profile. Review the history before continuing.",
+    );
+  const created = value(result, "Bid");
   return readBid(context.db, created.id);
 }
 

@@ -636,6 +636,31 @@ test("keeps Tailor job details editable and carries them into the Applied bid", 
 
   await page.getByLabel("Job URL", { exact: true }).fill(jobUrl);
   await description.fill("Final description for the application.");
+  await page.route("**/api/v1/bids/company-history?*", async (route) => {
+    expect(new URL(route.request().url()).searchParams.get("company")).toBe(
+      manualCompany,
+    );
+    await route.fulfill({
+      json: {
+        success: true,
+        data: [
+          {
+            id: randomUUID(),
+            role: "Prior Engineer",
+            status_type: "applied",
+            datetime: "2026-12-01T12:00:00Z",
+            job_url: null,
+          },
+        ],
+        pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+      },
+    });
+  });
+  let saveRequests = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/v1/bids") && request.method() === "POST")
+      saveRequests++;
+  });
   await page
     .getByRole("button", { name: "Save as Applied", exact: false })
     .click();
@@ -646,14 +671,32 @@ test("keeps Tailor job details editable and carries them into the Applied bid", 
   await expect(dialog.getByLabel("Job description (optional)")).toHaveValue(
     "Final description for the application.",
   );
+  await expect(
+    dialog.getByText("Prior Engineer", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Save another bid" }),
+  ).toBeDisabled();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(saveRequests).toBe(0);
+  await page
+    .getByRole("button", { name: "Save as Applied", exact: false })
+    .click();
+  await dialog
+    .getByRole("checkbox", {
+      name: "I still want to bid for this company with this profile.",
+    })
+    .check();
   const saved = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/v1/bids") &&
       response.request().method() === "POST",
   );
-  await dialog.getByRole("button", { name: "Save Applied bid" }).click();
+  await dialog.getByRole("button", { name: "Save another bid" }).click();
   const response = await saved;
   expect(response.status()).toBe(201);
+  expect(response.request().postDataJSON().allow_duplicate).toBe(true);
   expect((await response.json()).data).toMatchObject({
     company: manualCompany,
     role: "Senior Engineer",
@@ -665,6 +708,12 @@ test("keeps Tailor job details editable and carries them into the Applied bid", 
   const row = page.getByRole("row").filter({
     has: page.getByRole("cell", { name: manualCompany, exact: true }),
   });
+  await row.getByRole("button", { name: "View JSON" }).click();
+  const savedResume = page.getByRole("dialog", { name: "Resume JSON" });
+  await expect(
+    savedResume.getByText(/Platform integrations engineer/),
+  ).toBeVisible();
+  await savedResume.getByRole("button", { name: "Close dialog" }).click();
   await row.getByRole("button", { name: "View description" }).click();
   const savedDescription = page.getByRole("dialog", {
     name: `Senior Engineer at ${manualCompany}`,
